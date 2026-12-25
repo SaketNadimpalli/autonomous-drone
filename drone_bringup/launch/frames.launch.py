@@ -1,18 +1,28 @@
 """
 Publish the fixed transforms. The adapter publishes the moving one, odom -> base_link.
 
-map -> odom -> base_link -> link (the lidar)
+map -> odom -> base_link -> lidar_link
+
+Sensor positions come from the drone's model file, so they are written in one place only:
+a frame called <name>_mount there becomes base_link -> <name>_link here.
 """
+import os
+import xml.etree.ElementTree as ET
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
-def static_transform(parent, child, x=0.0, y=0.0, z=0.0):
+def static_transform(parent, child, x='0', y='0', z='0', roll='0', pitch='0', yaw='0'):
     return Node(
         package='tf2_ros',
         executable='static_transform_publisher',
         name=f'{parent}_to_{child}',
-        arguments=['--x', str(x), '--y', str(y), '--z', str(z),
+        arguments=['--x', x, '--y', y, '--z', z,
+                   '--roll', roll, '--pitch', pitch, '--yaw', yaw,
                    '--frame-id', parent, '--child-frame-id', child],
         # Its start-up line is noise. Problems still show.
         ros_arguments=['--log-level', 'warn'],
@@ -20,10 +30,22 @@ def static_transform(parent, child, x=0.0, y=0.0, z=0.0):
     )
 
 
+def sensor_transforms(context):
+    path = os.path.join(get_package_share_directory('drone_description'), 'models',
+                        LaunchConfiguration('model').perform(context), 'model.sdf')
+    if not os.path.isfile(path):
+        return []       # one of PX4's own models: no sensors of ours on it
+    return [static_transform('base_link', frame.get('name').replace('_mount', '_link'),
+                             *frame.findtext('pose').split())
+            for frame in ET.parse(path).getroot().find('model').findall('frame')
+            if frame.get('name').endswith('_mount')]
+
+
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('model', default_value='x500_explorer',
+                              description='Drone model to read the sensor positions from'),
         # The two match for now. Localisation will later correct drift here.
         static_transform('map', 'odom'),
-        # Where the lidar beam starts, measured in Gazebo. "link" is the frame name on its scans.
-        static_transform('base_link', 'link', x=0.12, z=0.075),
+        OpaqueFunction(function=sensor_transforms),
     ])

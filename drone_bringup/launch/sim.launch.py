@@ -16,7 +16,9 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 
 
-OUR_MODELS = os.path.join(get_package_share_directory('drone_description'), 'models')
+DESCRIPTION = get_package_share_directory('drone_description')
+OUR_MODELS = os.path.join(DESCRIPTION, 'models')
+OUR_WORLDS = os.path.join(DESCRIPTION, 'worlds')
 
 
 def find_model(context):
@@ -35,6 +37,26 @@ def find_model(context):
     raise RuntimeError(f'No drone model "{model}" in {OUR_MODELS} or {px4_models}')
 
 
+def start_gazebo(context):
+    """Start the Gazebo server with a world from drone_description, or one of PX4's own."""
+    world = LaunchConfiguration('world').perform(context) + '.sdf'
+    px4_dir = LaunchConfiguration('px4_dir').perform(context)
+    px4_worlds = os.path.join(px4_dir, 'Tools', 'simulation', 'gz', 'worlds')
+    for folder in (OUR_WORLDS, px4_worlds):
+        if os.path.isfile(os.path.join(folder, world)):
+            break
+    else:
+        raise RuntimeError(f'No world "{world}" in {OUR_WORLDS} or {px4_worlds}')
+    return [ExecuteProcess(
+        name='gazebo',
+        cmd=['gz', 'sim', '-r', '-s', '--verbose=1', os.path.join(folder, world)],
+        additional_env={'GZ_SIM_SERVER_CONFIG_PATH': os.path.join(
+            px4_dir, 'src', 'modules', 'simulation', 'gz_bridge', 'server.config')},
+        output='screen',
+        on_exit=Shutdown(reason='Gazebo stopped'),
+    )]
+
+
 def generate_launch_description():
     px4_dir = LaunchConfiguration('px4_dir')
     world = LaunchConfiguration('world')
@@ -42,8 +64,6 @@ def generate_launch_description():
     models = PathJoinSubstitution([px4_dir, 'Tools', 'simulation', 'gz', 'models'])
     worlds = PathJoinSubstitution([px4_dir, 'Tools', 'simulation', 'gz', 'worlds'])
     plugins = PathJoinSubstitution([build, 'src', 'modules', 'simulation', 'gz_plugins'])
-    server_config = PathJoinSubstitution(
-        [px4_dir, 'src', 'modules', 'simulation', 'gz_bridge', 'server.config'])
 
     px4 = ExecuteProcess(
         name='px4',
@@ -69,16 +89,13 @@ def generate_launch_description():
         output='screen',
     )
 
-    # On a real drone, the lidar's own driver publishes /scan instead.
-    gz_scan = ['/world/', world, '/model/', LaunchConfiguration('model'),
-               '_0/link/link/sensor/lidar_2d_v2/scan']
+    # On a real drone, each sensor's own driver publishes these instead of the bridge.
     bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
         name='gz_bridge',
         arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
-                   [*gz_scan, '@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan']],
-        remappings=[(gz_scan, '/scan')],
+                   '/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan'],
         output='screen',
         on_exit=Shutdown(reason='Gazebo bridge stopped'),
     )
@@ -88,10 +105,10 @@ def generate_launch_description():
             return allow_arming
 
     return LaunchDescription([
-        DeclareLaunchArgument('model', default_value='x500_lidar_2d',
+        DeclareLaunchArgument('model', default_value='x500_explorer',
                               description='Drone model, from drone_description or PX4'),
-        DeclareLaunchArgument('world', default_value='walls',
-                              description='Gazebo world, for example walls or default'),
+        DeclareLaunchArgument('world', default_value='house',
+                              description='Gazebo world, from drone_description or PX4'),
         DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false'],
                               description='Run without the Gazebo window'),
         DeclareLaunchArgument('px4_dir', default_value=os.path.expanduser('~/PX4-Autopilot'),
@@ -103,14 +120,7 @@ def generate_launch_description():
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', worlds),
         AppendEnvironmentVariable('GZ_SIM_SYSTEM_PLUGIN_PATH', plugins),
 
-        ExecuteProcess(
-            name='gazebo',
-            cmd=['gz', 'sim', '-r', '-s', '--verbose=1',
-                 PathJoinSubstitution([worlds, [world, '.sdf']])],
-            additional_env={'GZ_SIM_SERVER_CONFIG_PATH': server_config},
-            output='screen',
-            on_exit=Shutdown(reason='Gazebo stopped'),
-        ),
+        OpaqueFunction(function=start_gazebo),
         # Closing the window leaves the simulation running.
         ExecuteProcess(
             name='gazebo_gui',

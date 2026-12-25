@@ -25,7 +25,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 ├── px4_msgs/               PX4 message definitions (separate repo)
 └── autonomous-drone/       this repo, one ROS package per job
     ├── drone_bringup/      launch files and settings
-    ├── drone_description/  Gazebo models of the drone
+    ├── drone_description/  Gazebo models of the drone, and test worlds
     └── px4_adapter/        the only node that talks to PX4
 ```
 
@@ -68,8 +68,8 @@ ros2 service call /land std_srvs/srv/Trigger
 
 | Option | Default | Meaning |
 |---|---|---|
-| `model` | `x500_lidar_2d` | Drone model, from `drone_description` or PX4 |
-| `world` | `walls` | Gazebo world. `default` is empty |
+| `model` | `x500_explorer` | Drone model, from `drone_description` or PX4 |
+| `world` | `house` | Gazebo world, from `drone_description` or PX4. `default` is empty |
 | `headless` | `false` | Run without the Gazebo window |
 | `use_sim_time` | `true` | Run on the Gazebo clock. Set `false` on a real drone |
 | `log_level` | `info` | `debug` prints every state, command and PX4 answer |
@@ -79,15 +79,34 @@ Node settings live in `drone_bringup/config`.
 **To add a module:** write `<name>.launch.py` in `drone_bringup/launch`, then add its name
 to `MODULES` in `drone.launch.py`. It gets its own on/off switch.
 
-### Drone models
+### The drone
 
-`x500_explorer` is our own drone, in `drone_description/models`. It includes PX4's `x500` and
-flies with PX4's stock x500 settings (airframe 4001), so PX4's files stay unchanged. It is
-being built one sensor at a time, and has none yet:
+`x500_explorer`, in `drone_description/models`, is PX4's `x500` plus our sensors. It flies with
+PX4's stock x500 settings (airframe 4001), so PX4's files stay unchanged.
+
+| Sensor | Topic | Frame | Details |
+|---|---|---|---|
+| Lidar | `/scan` | `lidar_link` | Top centre, 360 degrees, 1440 beams, 30 Hz, 0.1 to 30 m |
+
+Each sensor is its own model, so it can be added or removed on its own. **To add one**, follow
+the lidar's three blocks in `x500_explorer/model.sdf` and bridge its topic in `sim.launch.py`.
+Its transform is published for you. PX4's own models can still be flown, but without our sensors.
+
+### The house
+
+Four rooms in a loop with 80 cm doorways and furniture, and no ceiling. The drone starts
+facing a doorway. It is about 63 cm wide, so it has about 8 cm to spare on each side: go
+through slowly and centred. Hitting a wall can make it crash or fly away.
+
+### Checking the lidar
+
+With everything running, on the ground or in flight:
 
 ```bash
-ros2 launch drone_bringup drone.launch.py model:=x500_explorer
+ros2 run drone_description check_lidar.py
 ```
+
+It compares every beam with the true distance in Gazebo, and prints `PASS` or `FAIL`.
 
 ### Debugging
 
@@ -114,12 +133,13 @@ when `model` changes.
 ## Frames
 
 ```
-map ──► odom ──► base_link ──► link
-  fixed   adapter      fixed     (lidar)
+map ──► odom ──► base_link ──► lidar_link
+  fixed   adapter      fixed
 ```
 
 - `map -> odom` is fixed at zero for now. Localisation will later correct drift here.
 - `odom -> base_link` is PX4's position estimate, so it drifts slowly.
+- `base_link -> <sensor>_link` is read from the drone's model file.
 - Everything uses ROS conventions: x forward, y left, z up. PX4's north-east-down is
   converted in `px4_adapter/frames.py`, and nowhere else.
 

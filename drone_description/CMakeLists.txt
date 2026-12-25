@@ -3,6 +3,7 @@ project(drone_description NONE)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY models DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY models worlds DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/check_lidar.py DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PX4's lidar_2d_v2, widened from 270 to 360 degrees.
+     lidar_link sits where the beam starts, 5.5 cm above the bottom of the case. -->
+<sdf version="1.9">
+  <model name="lidar_360">
+    <link name="lidar_link">
+      <inertial>
+        <pose>0 0 -0.0115 0 0 0</pose>
+        <mass>0.37</mass>
+        <inertia>
+          <ixx>0.000344</ixx>
+          <iyy>0.000344</iyy>
+          <izz>0.000222</izz>
+        </inertia>
+      </inertial>
+      <collision name="lidar_collision">
+        <pose>0 0 -0.0115 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.06 0.06 0.087</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="lidar_visual">
+        <pose>0 0 -0.055 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://lidar_2d_v2/meshes/lidar_2d_v2.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <sensor name="lidar" type="gpu_lidar">
+        <topic>scan</topic>
+        <gz_frame_id>lidar_link</gz_frame_id>
+        <update_rate>30</update_rate>
+        <ray>
+          <scan>
+            <horizontal>
+              <!-- One beam every 0.25 degrees. The last stops one step before 180
+                   degrees, because -180 is already the same direction. -->
+              <samples>1440</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.141593</min_angle>
+              <max_angle>3.137229</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.1</min>
+            <max>30</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.001</stddev>
+          </noise>
+        </ray>
+      </sensor>
+    </link>
+  </model>
+</sdf>

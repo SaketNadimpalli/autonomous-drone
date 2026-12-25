@@ -3,11 +3,16 @@
 <package format="3">
   <name>drone_description</name>
   <version>0.0.0</version>
-  <description>Gazebo models of the drone and its sensors</description>
+  <description>Gazebo models of the drone and its sensors, and test worlds</description>
   <maintainer email="saket.nadimpalla@gmail.com">saket</maintainer>
   <license>TODO: License declaration</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

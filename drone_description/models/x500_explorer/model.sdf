@@ -5,5 +5,21 @@
     <include merge="true">
       <uri>model://x500</uri>
     </include>
+
+    <!-- To add a sensor: a <name>_mount frame, an include and a joint, as below.
+         frames.launch.py reads each mount and publishes base_link -> <name>_link. -->
+
+    <!-- Lidar: top centre. The beam is 4 cm above the propellers. -->
+    <frame name="lidar_mount" attached_to="base_link">
+      <pose>0 0 0.11 0 0 0</pose>
+    </frame>
+    <include merge="true">
+      <uri>model://lidar_360</uri>
+      <pose relative_to="lidar_mount"/>
+    </include>
+    <joint name="lidar_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar_link</child>
+    </joint>
   </model>
 </sdf>
