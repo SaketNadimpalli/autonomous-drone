@@ -6,7 +6,7 @@ first, in 2D at a fixed height and then in full 3D, before moving to real hardwa
 The mapping, planning and exploration algorithms are written from scratch.
 
 **Status:** in simulation, the drone takes off, lands, follows velocity commands, and
-publishes odometry and lidar scans that line up in RViz.
+publishes odometry, lidar scans and depth camera points that line up in RViz.
 
 ## Requirements
 
@@ -61,7 +61,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | File | Starts |
 |---|---|
 | `drone.launch.py` | All modules. Switch any off, for example `control:=false` |
-| `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for `/clock` and `/scan` |
+| `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for the clock and sensors |
 | `control.launch.py` | The PX4 adapter |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
@@ -87,9 +87,18 @@ PX4's stock x500 settings (airframe 4001), so PX4's files stay unchanged.
 | Sensor | Topic | Frame | Details |
 |---|---|---|---|
 | Lidar | `/scan` | `lidar_link` | Top centre, 360 degrees, 1440 beams, 30 Hz, 0.1 to 30 m |
+| Camera | `/camera/image` | `camera_optical_link` | Colour, 640 x 480, 15 Hz |
+| | `/camera/depth_image` | `camera_optical_link` | Metres forward per pixel, 640 x 480, 15 Hz, 0.2 to 19 m |
+| | `/camera/camera_info` | `camera_optical_link` | Lens numbers for both images |
+| | `/camera/points` | `camera_link` | 3D points, 320 x 240, 15 Hz |
+
+The camera is at the front, below the propellers, and sees 73 degrees across and 58 up and
+down. `inf` means nothing in range. Subscribe to its images and points with **reliable** QoS
+(the rclpy default): best effort loses about a quarter of these big messages. Its depth has no
+noise, unlike a real camera.
 
 Each sensor is its own model, so it can be added or removed on its own. **To add one**, follow
-the lidar's three blocks in `x500_explorer/model.sdf` and bridge its topic in `sim.launch.py`.
+the lidar's blocks in `x500_explorer/model.sdf` and bridge its topic in `sim.launch.py`.
 Its transform is published for you. PX4's own models can still be flown, but without our sensors.
 
 ### The house
@@ -100,15 +109,16 @@ The doorways are 1.05 m wide. The x500 is about 63 cm wide, so that leaves 21 cm
 the same as the planned 38 cm drone will have in an 80 cm doorway. Hitting a wall can still
 make the drone crash or fly away.
 
-### Checking the lidar
+### Checking the sensors
 
 With everything running, on the ground or in flight:
 
 ```bash
 ros2 run drone_description check_lidar.py
+ros2 run drone_description check_camera.py
 ```
 
-It compares every beam with the true distance in Gazebo, and prints `PASS` or `FAIL`.
+They compare the readings with the true distances in Gazebo, and print `PASS` or `FAIL`.
 
 ### Debugging
 
@@ -135,13 +145,14 @@ when `model` changes.
 ## Frames
 
 ```
-map ──► odom ──► base_link ──► lidar_link
-  fixed   adapter      fixed
+map ──► odom ──► base_link ─┬► lidar_link
+  fixed   adapter      fixed └► camera_link ──► camera_optical_link
 ```
 
 - `map -> odom` is fixed at zero for now. Localisation will later correct drift here.
 - `odom -> base_link` is PX4's position estimate, so it drifts slowly.
 - `base_link -> <sensor>_link` is read from the drone's model file.
+- `camera_optical_link` uses the ROS image axes: x right, y down, z forward.
 - Everything uses ROS conventions: x forward, y left, z up. PX4's north-east-down is
   converted in `px4_adapter/frames.py`, and nowhere else.
 

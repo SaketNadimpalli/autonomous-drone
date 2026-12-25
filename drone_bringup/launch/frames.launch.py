@@ -1,11 +1,12 @@
 """
 Publish the fixed transforms. The adapter publishes the moving one, odom -> base_link.
 
-map -> odom -> base_link -> lidar_link
+map -> odom -> base_link -> lidar_link, camera_link -> camera_optical_link
 
 Sensor positions come from the drone's model file, so they are written in one place only:
 a frame called <name>_mount there becomes base_link -> <name>_link here.
 """
+import math
 import os
 import xml.etree.ElementTree as ET
 
@@ -47,5 +48,8 @@ def generate_launch_description():
                               description='Drone model to read the sensor positions from'),
         # The two match for now. Localisation will later correct drift here.
         static_transform('map', 'odom'),
+        # ROS images use their own axes: x right, y down, z forward.
+        static_transform('camera_link', 'camera_optical_link',
+                         roll=str(-math.pi / 2), yaw=str(-math.pi / 2)),
         OpaqueFunction(function=sensor_transforms),
     ])

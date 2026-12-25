@@ -21,5 +21,19 @@
       <parent>base_link</parent>
       <child>lidar_link</child>
     </joint>
+
+    <!-- Depth camera: front centre, facing forward. Ahead of the body and below the
+         propellers, which stay about 8 degrees outside its view. -->
+    <frame name="camera_mount" attached_to="base_link">
+      <pose>0.20 0 -0.04 0 0 0</pose>
+    </frame>
+    <include merge="true">
+      <uri>model://depth_camera</uri>
+      <pose relative_to="camera_mount"/>
+    </include>
+    <joint name="camera_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_link</child>
+    </joint>
   </model>
 </sdf>
