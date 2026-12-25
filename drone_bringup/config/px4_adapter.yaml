@@ -1,0 +1,10 @@
+# Settings for the px4_adapter node. Change them here, not in the code.
+px4_adapter:
+  ros__parameters:
+    takeoff_height: 1.5   # m
+    min_height: 0.5       # m
+    max_height: 5.0       # m
+    max_speed: 1.0        # m/s, horizontal
+    max_climb: 0.5        # m/s
+    max_yaw_rate: 1.0     # rad/s
+    cmd_timeout: 1.0      # s without a command before hovering

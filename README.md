@@ -10,7 +10,7 @@ The mapping, planning and exploration algorithms are written from scratch.
 ## Requirements
 
 - Ubuntu 22.04, ROS 2 Humble, Gazebo Harmonic
-- PX4 v1.17.0 in `~/PX4-Autopilot`
+- PX4 v1.17.0 in `~/PX4-Autopilot`, built once with `make px4_sitl`
 - Micro XRCE-DDS Agent v2.4.3
 - [px4_msgs](https://github.com/PX4/px4_msgs) on `release/1.17`
 
@@ -22,7 +22,8 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 ~/drone_ws/src/
 ├── px4_msgs/            PX4 message definitions (separate repo)
 └── autonomous-drone/    this repo, one ROS package per job
-    └── px4_adapter/     the only package that knows about PX4
+    ├── drone_bringup/   launch files and settings
+    └── px4_adapter/     the only node that talks to PX4
 ```
 
 ## Build
@@ -38,31 +39,60 @@ colcon build --symlink-install
 
 ## Run
 
-Use one terminal for each. In the ROS terminals, first run
-`source ~/drone_ws/install/setup.bash`.
+Source the workspace in each terminal: `source ~/drone_ws/install/setup.bash`.
 
 ```bash
-cd ~/PX4-Autopilot && make px4_sitl gz_x500       # 1. simulator
-MicroXRCEAgent udp4 -p 8888                       # 2. PX4 <-> ROS bridge
-ros2 run px4_adapter adapter                      # 3. adapter
-ros2 run teleop_twist_keyboard teleop_twist_keyboard   # 4. keyboard control
+ros2 launch drone_bringup drone.launch.py              # everything; Ctrl+C stops it all
+ros2 run teleop_twist_keyboard teleop_twist_keyboard   # keyboard control, second terminal
 ```
 
-Then take off and land from another terminal:
+Take off and land from a third terminal:
 
 ```bash
 ros2 service call /takeoff std_srvs/srv/Trigger
 ros2 service call /land std_srvs/srv/Trigger
 ```
 
-With no ground station connected, PX4 refuses to arm. **In simulation only**, turn that
-check off by typing this in the PX4 terminal:
+### Launch files
 
-```
-param set NAV_DLL_ACT 0
+| File | Starts |
+|---|---|
+| `drone.launch.py` | All modules. Switch any off, for example `control:=false` |
+| `sim.launch.py` | Gazebo, PX4 and the XRCE-DDS agent |
+| `control.launch.py` | The PX4 adapter |
+
+| Option | Default | Meaning |
+|---|---|---|
+| `model` | `x500` | Drone model, for example `x500_lidar_2d` |
+| `world` | `default` | Gazebo world, for example `walls` |
+| `headless` | `false` | Run without the Gazebo window |
+| `log_level` | `info` | `debug` prints every state, command and PX4 answer |
+
+Node settings live in `drone_bringup/config`.
+
+**To add a module:** write `<name>.launch.py` in `drone_bringup/launch`, then add its name
+to `MODULES` in `drone.launch.py`. It gets its own on/off switch.
+
+### Debugging
+
+To restart one module without restarting the simulator, run them in separate terminals:
+
+```bash
+ros2 launch drone_bringup drone.launch.py control:=false
+ros2 launch drone_bringup control.launch.py log_level:=debug
 ```
 
-Never carry this setting over to a real drone.
+PX4 has no terminal of its own here, so send it commands like this:
+
+```bash
+~/PX4-Autopilot/build/px4_sitl_default/bin/px4-commander check
+```
+
+The agent's output is only in the log file, under `~/.ros/log`.
+
+`sim.launch.py` sets `NAV_DLL_ACT` to 0, so PX4 arms without a ground station. This is for
+simulation only. Never carry it over to a real drone. PX4 also resets its saved settings
+when `model` changes.
 
 ## px4_adapter
 

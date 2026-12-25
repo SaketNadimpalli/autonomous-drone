@@ -120,6 +120,10 @@ class Px4Adapter(Node):
         self.pos = msg
 
     def on_status(self, msg):
+        old = self.status
+        if old is None or (old.arming_state, old.nav_state) != (msg.arming_state, msg.nav_state):
+            self.get_logger().debug(
+                f'PX4 status: arming_state={msg.arming_state} nav_state={msg.nav_state}')
         self.status = msg
 
     def on_flags(self, msg):
@@ -127,6 +131,7 @@ class Px4Adapter(Node):
 
     def on_ack(self, msg):
         self.acks[msg.command] = msg.result
+        self.get_logger().debug(f'PX4 answered command {msg.command}: result={msg.result}')
 
     def on_cmd(self, msg):
         self.cmd = msg
@@ -156,6 +161,12 @@ class Px4Adapter(Node):
 
     # ---------- control loop ----------
     def loop(self):
+        if self.state != State.IDLE:
+            self.get_logger().debug(
+                f'{self.state.name}: height={self.home[2] - self.pos.z:.2f} m, '
+                f'target={self.home[2] - self.target_z:.2f} m, '
+                f'cmd age={min(self.now() - self.cmd_time, 99.0):.1f} s',
+                throttle_duration_sec=1.0)
         if self.state == State.IDLE:
             self.do_idle()
         elif self.state == State.TAKEOFF:
@@ -180,7 +191,7 @@ class Px4Adapter(Node):
             self.releasing = False
             if self.in_offboard():
                 self.get_logger().error('PX4 is still in offboard mode. '
-                                        'Run "commander mode auto:loiter" in its terminal.')
+                                        'Run "commander mode auto:loiter" in PX4.')
         elif self.in_offboard() and self.now() - self.last_request > 1.0:
             self.last_request = self.now()
             self.set_mode(MODE_LOITER)
@@ -283,7 +294,7 @@ class Px4Adapter(Node):
                     if self.flags is not None and getattr(self.flags, flag)]
         found = '; '.join(problems) or 'no known flag is set'
         return (f'PX4 refused to arm, preflight checks failing. Possible causes: {found}. '
-                'Run "commander check" in the PX4 terminal for the full list.')
+                'Run "commander check" in PX4 for the full list.')
 
     def start_landing(self):
         self.send_command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
@@ -330,6 +341,7 @@ class Px4Adapter(Node):
         msg.source_system = 1
         msg.source_component = 1
         msg.from_external = True
+        self.get_logger().debug(f'Sent command {command}: {param1}, {param2}, {param3}')
         self.command_pub.publish(msg)
 
 
