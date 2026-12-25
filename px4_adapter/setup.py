@@ -15,7 +15,7 @@ setup(
     zip_safe=True,
     maintainer='saket',
     maintainer_email='saket.nadimpalla@gmail.com',
-    description='TODO: Package description',
+    description='Turns ROS velocity, takeoff and land commands into PX4 offboard control',
     license='TODO: License declaration',
     extras_require={
         'test': [

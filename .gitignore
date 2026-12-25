@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# colcon output (normally in the workspace root, ignored here in case it lands in the repo)
+/build/
+/install/
+/log/
+
+# Recordings and flight logs
+*.ulg
+*.db3
+*.mcap
+rosbag2_*/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

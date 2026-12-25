@@ -3,7 +3,7 @@
 <package format="3">
   <name>px4_adapter</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Turns ROS velocity, takeoff and land commands into PX4 offboard control</description>
   <maintainer email="saket.nadimpalla@gmail.com">saket</maintainer>
   <license>TODO: License declaration</license>
 
