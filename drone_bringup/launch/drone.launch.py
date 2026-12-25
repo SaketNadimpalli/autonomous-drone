@@ -2,7 +2,7 @@
 Start the whole drone. Each module can be switched off.
 
 ros2 launch drone_bringup drone.launch.py
-ros2 launch drone_bringup drone.launch.py headless:=true log_level:=debug
+ros2 launch drone_bringup drone.launch.py headless:=true rviz:=false
 ros2 launch drone_bringup drone.launch.py control:=false
 """
 from launch import LaunchDescription
@@ -16,6 +16,8 @@ from launch_ros.substitutions import FindPackageShare
 MODULES = {
     'sim': 'Gazebo, PX4 and the XRCE-DDS agent',
     'control': 'the PX4 adapter',
+    'frames': 'the fixed transforms',
+    'rviz': 'RViz',
 }
 
 

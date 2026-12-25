@@ -1,5 +1,5 @@
 """
-Start the simulator: Gazebo, PX4 and the XRCE-DDS agent.
+Start the simulator: Gazebo, PX4, the XRCE-DDS agent and the Gazebo -> ROS bridge.
 
 Build PX4 once first, with "make px4_sitl" in the PX4 folder.
 """
@@ -11,6 +11,7 @@ from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument, Ex
 from launch.conditions import UnlessCondition
 from launch.event_handlers import OnProcessIO
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
 
 
 def generate_launch_description():
@@ -31,6 +32,9 @@ def generate_launch_description():
             'PX4_GZ_WORLD': world,
             'PX4_GZ_MODELS': models,
             'PX4_SIM_MODEL': ['gz_', LaunchConfiguration('model')],
+            # SIMULATION ONLY: PX4 runs on the Gazebo clock, like every ROS node here,
+            # so it must not shift its timestamps to this computer's clock.
+            'PX4_PARAM_UXRCE_DDS_SYNCT': '0',
         },
         output='screen',
         on_exit=Shutdown(reason='PX4 stopped'),
@@ -45,15 +49,29 @@ def generate_launch_description():
         output='screen',
     )
 
+    # On a real drone, the lidar's own driver publishes /scan instead.
+    gz_scan = ['/world/', world, '/model/', LaunchConfiguration('model'),
+               '_0/link/link/sensor/lidar_2d_v2/scan']
+    bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        name='gz_bridge',
+        arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
+                   [*gz_scan, '@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan']],
+        remappings=[(gz_scan, '/scan')],
+        output='screen',
+        on_exit=Shutdown(reason='Gazebo bridge stopped'),
+    )
+
     def when_px4_started(event):
         if b'Startup script returned successfully' in event.text:
             return allow_arming
 
     return LaunchDescription([
-        DeclareLaunchArgument('model', default_value='x500',
-                              description='Drone model, for example x500 or x500_lidar_2d'),
-        DeclareLaunchArgument('world', default_value='default',
-                              description='Gazebo world, for example default or walls'),
+        DeclareLaunchArgument('model', default_value='x500_lidar_2d',
+                              description='Drone model, for example x500_lidar_2d or x500'),
+        DeclareLaunchArgument('world', default_value='walls',
+                              description='Gazebo world, for example walls or default'),
         DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false'],
                               description='Run without the Gazebo window'),
         DeclareLaunchArgument('px4_dir', default_value=os.path.expanduser('~/PX4-Autopilot'),
@@ -78,6 +96,7 @@ def generate_launch_description():
             output='log',
             condition=UnlessCondition(LaunchConfiguration('headless')),
         ),
+        bridge,
         px4,
         RegisterEventHandler(OnProcessIO(target_action=px4, on_stdout=when_px4_started)),
         ExecuteProcess(

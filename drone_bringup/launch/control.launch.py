@@ -13,11 +13,13 @@ def generate_launch_description():
         DeclareLaunchArgument('log_level', default_value='info',
                               choices=['debug', 'info', 'warn', 'error'],
                               description='How much our own nodes print'),
+        DeclareLaunchArgument('use_sim_time', default_value='true', choices=['true', 'false'],
+                              description='Use the simulator clock. Set false on a real drone'),
         Node(
             package='px4_adapter',
             executable='adapter',
             name='px4_adapter',
-            parameters=[config],
+            parameters=[config, {'use_sim_time': LaunchConfiguration('use_sim_time')}],
             # Only our node, so debug mode is not flooded by ROS internals.
             arguments=['--ros-args', '--log-level',
                        ['px4_adapter:=', LaunchConfiguration('log_level')]],

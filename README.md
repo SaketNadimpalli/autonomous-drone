@@ -5,11 +5,13 @@ first, in 2D at a fixed height and then in full 3D, before moving to real hardwa
 
 The mapping, planning and exploration algorithms are written from scratch.
 
-**Status:** takeoff, landing and velocity control work in simulation.
+**Status:** in simulation, the drone takes off, lands, follows velocity commands, and
+publishes odometry and lidar scans that line up in RViz.
 
 ## Requirements
 
 - Ubuntu 22.04, ROS 2 Humble, Gazebo Harmonic
+- `ros-humble-ros-gzharmonic` (the plain `ros-gz` packages are for an older Gazebo)
 - PX4 v1.17.0 in `~/PX4-Autopilot`, built once with `make px4_sitl`
 - Micro XRCE-DDS Agent v2.4.3
 - [px4_msgs](https://github.com/PX4/px4_msgs) on `release/1.17`
@@ -58,14 +60,17 @@ ros2 service call /land std_srvs/srv/Trigger
 | File | Starts |
 |---|---|
 | `drone.launch.py` | All modules. Switch any off, for example `control:=false` |
-| `sim.launch.py` | Gazebo, PX4 and the XRCE-DDS agent |
+| `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for `/clock` and `/scan` |
 | `control.launch.py` | The PX4 adapter |
+| `frames.launch.py` | The fixed transforms |
+| `rviz.launch.py` | RViz with the saved view |
 
 | Option | Default | Meaning |
 |---|---|---|
-| `model` | `x500` | Drone model, for example `x500_lidar_2d` |
-| `world` | `default` | Gazebo world, for example `walls` |
+| `model` | `x500_lidar_2d` | Drone model. `x500` has no lidar |
+| `world` | `walls` | Gazebo world. `default` is empty |
 | `headless` | `false` | Run without the Gazebo window |
+| `use_sim_time` | `true` | Run on the Gazebo clock. Set `false` on a real drone |
 | `log_level` | `info` | `debug` prints every state, command and PX4 answer |
 
 Node settings live in `drone_bringup/config`.
@@ -91,18 +96,32 @@ PX4 has no terminal of its own here, so send it commands like this:
 The agent's output is only in the log file, under `~/.ros/log`.
 
 `sim.launch.py` sets `NAV_DLL_ACT` to 0, so PX4 arms without a ground station. This is for
-simulation only. Never carry it over to a real drone. PX4 also resets its saved settings
+simulation only. Never carry it over to a real drone. The same goes for
+`UXRCE_DDS_SYNCT` 0, which keeps PX4 on the Gazebo clock. PX4 also resets its saved settings
 when `model` changes.
+
+## Frames
+
+```
+map ──► odom ──► base_link ──► link
+  fixed   adapter      fixed     (lidar)
+```
+
+- `map -> odom` is fixed at zero for now. Localisation will later correct drift here.
+- `odom -> base_link` is PX4's position estimate, so it drifts slowly.
+- Everything uses ROS conventions: x forward, y left, z up. PX4's north-east-down is
+  converted in `px4_adapter/frames.py`, and nowhere else.
 
 ## px4_adapter
 
-Turns simple ROS commands into PX4 offboard control.
+Turns simple ROS commands into PX4 offboard control, and PX4's estimate into odometry.
 
 | Name | Type | Purpose |
 |---|---|---|
 | `/cmd_vel` | `geometry_msgs/Twist` | Body-frame velocity: x forward, y left, z up |
 | `/takeoff` | `std_srvs/Trigger` | Arm and climb to `takeoff_height` |
 | `/land` | `std_srvs/Trigger` | Land at the current position |
+| `/odom` | `nav_msgs/Odometry` | Published at about 40 Hz, with the `odom -> base_link` transform |
 
 | Parameter | Default | Meaning |
 |---|---|---|

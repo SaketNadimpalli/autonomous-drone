@@ -3,22 +3,31 @@ PX4 adapter: the only node that knows about PX4.
 
 In:   cmd_vel (geometry_msgs/Twist), body frame: x forward, y left, z up
       takeoff, land (std_srvs/Trigger)
-Out:  PX4 offboard setpoints and vehicle commands (PX4 uses NED: north, east, down)
+Out:  odom (nav_msgs/Odometry) and the odom -> base_link transform
+      PX4 offboard setpoints and vehicle commands (PX4 uses NED: north, east, down)
 """
 import math
 from enum import Enum
 
 import rclpy
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import TransformStamped, Twist
+from nav_msgs.msg import Odometry
 from px4_msgs.msg import (FailsafeFlags, OffboardControlMode, TrajectorySetpoint,
-                          VehicleCommand, VehicleCommandAck, VehicleLocalPosition, VehicleStatus)
+                          VehicleCommand, VehicleCommandAck, VehicleLocalPosition,
+                          VehicleOdometry, VehicleStatus)
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.time import Time
 from std_srvs.srv import Trigger
+from tf2_ros import TransformBroadcaster
+
+from px4_adapter.frames import (attitude_to_ros, body_to_ned, frd_to_flu, ned_to_enu,
+                                world_to_body)
 
 NAN = float('nan')
 DT = 0.05               # control loop period, 20 Hz (PX4 needs more than 2 Hz)
 WARMUP = 1.5            # s of streaming before PX4 accepts offboard mode
+ODOM_PERIOD = 0.02      # s, shortest gap between odometry messages
 TAKEOFF_TIMEOUT = 20.0  # s
 RELEASE_TIMEOUT = 5.0   # s to keep trying to move PX4 out of offboard once disarmed
 
@@ -54,13 +63,6 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
-def body_to_ned(forward, left, heading):
-    """Rotate a body-frame velocity into north and east, given the NED heading."""
-    north = forward * math.cos(heading) + left * math.sin(heading)
-    east = forward * math.sin(heading) - left * math.cos(heading)
-    return north, east
-
-
 class Px4Adapter(Node):
 
     def __init__(self):
@@ -77,6 +79,8 @@ class Px4Adapter(Node):
         self.pos = None
         self.status = None
         self.flags = None
+        self.odom_time = 0        # us, PX4 time of the last odometry we published
+        self.odom_resets = None
         self.acks = {}            # latest PX4 answer to each command, by command id
         self.cmd = Twist()
         self.cmd_time = -1e9
@@ -107,6 +111,10 @@ class Px4Adapter(Node):
             FailsafeFlags, '/fmu/out/failsafe_flags', self.on_flags, qos)
         self.create_subscription(
             VehicleCommandAck, '/fmu/out/vehicle_command_ack', self.on_ack, command_qos)
+        self.create_subscription(
+            VehicleOdometry, '/fmu/out/vehicle_odometry', self.on_odometry, qos)
+        self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
+        self.tf = TransformBroadcaster(self)
         self.create_subscription(Twist, 'cmd_vel', self.on_cmd, 10)
         self.create_service(Trigger, 'takeoff', self.on_takeoff)
         self.create_service(Trigger, 'land', self.on_land)
@@ -133,6 +141,43 @@ class Px4Adapter(Node):
         self.acks[msg.command] = msg.result
         self.get_logger().debug(f'PX4 answered command {msg.command}: result={msg.result}')
 
+    def on_odometry(self, msg):
+        """Republish PX4's estimate in ROS frames, stamped with the time it was measured."""
+        if 0 <= msg.timestamp_sample - self.odom_time < ODOM_PERIOD * 1e6:
+            return
+        if math.isnan(msg.position[0]) or math.isnan(msg.q[0]):
+            return
+        self.odom_time = msg.timestamp_sample
+        # Resets are normal while PX4 starts up, but in flight they can bend the map.
+        if self.armed() and self.odom_resets != msg.reset_counter:
+            self.get_logger().warn('PX4 reset its state estimate. Odometry may have jumped.')
+        self.odom_resets = msg.reset_counter
+
+        position = ned_to_enu([float(v) for v in msg.position])
+        attitude = attitude_to_ros([float(v) for v in msg.q])
+        velocity = world_to_body(attitude, ned_to_enu([float(v) for v in msg.velocity]))
+        rates = frd_to_flu([float(v) for v in msg.angular_velocity])
+
+        odom = Odometry()
+        odom.header.stamp = Time(nanoseconds=msg.timestamp_sample * 1000).to_msg()
+        odom.header.frame_id = 'odom'
+        odom.child_frame_id = 'base_link'
+        p, q = odom.pose.pose.position, odom.pose.pose.orientation
+        p.x, p.y, p.z = position
+        q.w, q.x, q.y, q.z = attitude
+        linear, angular = odom.twist.twist.linear, odom.twist.twist.angular
+        linear.x, linear.y, linear.z = velocity
+        angular.x, angular.y, angular.z = rates
+        self.odom_pub.publish(odom)
+
+        tf = TransformStamped()
+        tf.header = odom.header
+        tf.child_frame_id = odom.child_frame_id
+        t = tf.transform.translation
+        t.x, t.y, t.z = position
+        tf.transform.rotation = q
+        self.tf.sendTransform(tf)
+
     def on_cmd(self, msg):
         self.cmd = msg
         self.cmd_time = self.now()
@@ -140,6 +185,8 @@ class Px4Adapter(Node):
     def on_takeoff(self, _request, response):
         if self.pos is None or self.status is None:
             return self.reply(response, False, 'No data from PX4. Is the agent running?')
+        if self.now() == 0.0:
+            return self.reply(response, False, 'No /clock yet, but use_sim_time is on.')
         if not (self.pos.xy_valid and self.pos.z_valid):
             return self.reply(response, False, 'PX4 has no valid position yet.')
         if self.state != State.IDLE or self.armed():
