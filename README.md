@@ -94,9 +94,11 @@ Its transform is published for you. PX4's own models can still be flown, but wit
 
 ### The house
 
-Four rooms in a loop with 80 cm doorways and furniture, and no ceiling. The drone starts
-facing a doorway. It is about 63 cm wide, so it has about 8 cm to spare on each side: go
-through slowly and centred. Hitting a wall can make it crash or fly away.
+Four rooms in a loop with furniture and no ceiling. The drone starts facing a doorway.
+
+The doorways are 1.05 m wide. The x500 is about 63 cm wide, so that leaves 21 cm on each side,
+the same as the planned 38 cm drone will have in an 80 cm doorway. Hitting a wall can still
+make the drone crash or fly away.
 
 ### Checking the lidar
 
