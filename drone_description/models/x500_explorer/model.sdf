@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sdf version="1.9">
+  <model name="x500_explorer">
+    <!-- PX4's own x500: frame, motors, IMU, barometer, compass and GPS. -->
+    <include merge="true">
+      <uri>model://x500</uri>
+    </include>
+  </model>
+</sdf>

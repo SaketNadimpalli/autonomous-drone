@@ -7,6 +7,8 @@
   <maintainer email="saket.nadimpalla@gmail.com">saket</maintainer>
   <license>TODO: License declaration</license>
 
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>drone_description</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>px4_adapter</exec_depend>

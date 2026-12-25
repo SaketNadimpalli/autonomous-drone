@@ -5,13 +5,34 @@ Build PX4 once first, with "make px4_sitl" in the PX4 folder.
 """
 import os
 
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument, ExecuteProcess,
-                            RegisterEventHandler, Shutdown)
+                            OpaqueFunction, RegisterEventHandler, SetEnvironmentVariable,
+                            Shutdown)
 from launch.conditions import UnlessCondition
 from launch.event_handlers import OnProcessIO
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+
+
+OUR_MODELS = os.path.join(get_package_share_directory('drone_description'), 'models')
+
+
+def find_model(context):
+    """Tell PX4 where the drone model is: in drone_description, or one of PX4's own."""
+    model = LaunchConfiguration('model').perform(context)
+    px4_models = os.path.join(LaunchConfiguration('px4_dir').perform(context),
+                              'Tools', 'simulation', 'gz', 'models')
+    if os.path.isdir(os.path.join(OUR_MODELS, model)):
+        return [
+            SetEnvironmentVariable('PX4_GZ_MODELS', OUR_MODELS),
+            # Our models all fly with PX4's stock x500 settings (airframe 4001).
+            SetEnvironmentVariable('PX4_SYS_AUTOSTART', '4001'),
+        ]
+    if os.path.isdir(os.path.join(px4_models, model)):
+        return [SetEnvironmentVariable('PX4_GZ_MODELS', px4_models)]
+    raise RuntimeError(f'No drone model "{model}" in {OUR_MODELS} or {px4_models}')
 
 
 def generate_launch_description():
@@ -30,7 +51,6 @@ def generate_launch_description():
         additional_env={
             'PX4_GZ_STANDALONE': '1',       # this file starts Gazebo, not PX4
             'PX4_GZ_WORLD': world,
-            'PX4_GZ_MODELS': models,
             'PX4_SIM_MODEL': ['gz_', LaunchConfiguration('model')],
             # SIMULATION ONLY: PX4 runs on the Gazebo clock, like every ROS node here,
             # so it must not shift its timestamps to this computer's clock.
@@ -69,7 +89,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('model', default_value='x500_lidar_2d',
-                              description='Drone model, for example x500_lidar_2d or x500'),
+                              description='Drone model, from drone_description or PX4'),
         DeclareLaunchArgument('world', default_value='walls',
                               description='Gazebo world, for example walls or default'),
         DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false'],
@@ -77,6 +97,8 @@ def generate_launch_description():
         DeclareLaunchArgument('px4_dir', default_value=os.path.expanduser('~/PX4-Autopilot'),
                               description='PX4 source folder'),
 
+        OpaqueFunction(function=find_model),
+        AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', OUR_MODELS),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', models),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', worlds),
         AppendEnvironmentVariable('GZ_SIM_SYSTEM_PLUGIN_PATH', plugins),

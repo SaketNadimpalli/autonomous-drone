@@ -22,10 +22,11 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 
 ```
 ~/drone_ws/src/
-├── px4_msgs/            PX4 message definitions (separate repo)
-└── autonomous-drone/    this repo, one ROS package per job
-    ├── drone_bringup/   launch files and settings
-    └── px4_adapter/     the only node that talks to PX4
+├── px4_msgs/               PX4 message definitions (separate repo)
+└── autonomous-drone/       this repo, one ROS package per job
+    ├── drone_bringup/      launch files and settings
+    ├── drone_description/  Gazebo models of the drone
+    └── px4_adapter/        the only node that talks to PX4
 ```
 
 ## Build
@@ -67,7 +68,7 @@ ros2 service call /land std_srvs/srv/Trigger
 
 | Option | Default | Meaning |
 |---|---|---|
-| `model` | `x500_lidar_2d` | Drone model. `x500` has no lidar |
+| `model` | `x500_lidar_2d` | Drone model, from `drone_description` or PX4 |
 | `world` | `walls` | Gazebo world. `default` is empty |
 | `headless` | `false` | Run without the Gazebo window |
 | `use_sim_time` | `true` | Run on the Gazebo clock. Set `false` on a real drone |
@@ -77,6 +78,16 @@ Node settings live in `drone_bringup/config`.
 
 **To add a module:** write `<name>.launch.py` in `drone_bringup/launch`, then add its name
 to `MODULES` in `drone.launch.py`. It gets its own on/off switch.
+
+### Drone models
+
+`x500_explorer` is our own drone, in `drone_description/models`. It includes PX4's `x500` and
+flies with PX4's stock x500 settings (airframe 4001), so PX4's files stay unchanged. It is
+being built one sensor at a time, and has none yet:
+
+```bash
+ros2 launch drone_bringup drone.launch.py model:=x500_explorer
+```
 
 ### Debugging
 
