@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Based on the rangefinder on PX4's x500_flow. The link's x axis is the beam.
+     PX4 looks for it by name, so lidar_sensor_link, the sensor name "lidar" and the sensor's
+     half turn (how PX4 knows it faces down) must stay as they are. -->
+<sdf version="1.9">
+  <model name="rangefinder">
+    <link name="lidar_sensor_link">
+      <inertial>
+        <mass>0.02</mass>
+        <inertia>
+          <ixx>0.000004</ixx>
+          <iyy>0.000004</iyy>
+          <izz>0.000002</izz>
+        </inertia>
+      </inertial>
+      <visual name="rangefinder_visual">
+        <pose>-0.0215 0 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.043 0.02 0.03</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <sensor name="lidar" type="gpu_lidar">
+        <pose>0 0 0 3.14 0 0</pose>
+        <gz_frame_id>lidar_sensor_link</gz_frame_id>
+        <always_on>1</always_on>
+        <update_rate>50</update_rate>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>0.1</min>
+            <max>30</max>
+            <resolution>0.01</resolution>
+          </range>
+        </ray>
+      </sensor>
+    </link>
+  </model>
+</sdf>

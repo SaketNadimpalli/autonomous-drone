@@ -75,6 +75,11 @@ def generate_launch_description():
             # SIMULATION ONLY: PX4 runs on the Gazebo clock, like every ROS node here,
             # so it must not shift its timestamps to this computer's clock.
             'PX4_PARAM_UXRCE_DDS_SYNCT': '0',
+            # Real drone too: use the rangefinder as the height reference only when almost
+            # still and within 1 m of the floor. Otherwise flying off the edge of a table
+            # looks like a sudden climb, and PX4 dives into the floor.
+            'PX4_PARAM_EKF2_RNG_A_VMAX': '0.1',
+            'PX4_PARAM_EKF2_RNG_A_HMAX': '1.0',
         },
         output='screen',
         on_exit=Shutdown(reason='PX4 stopped'),
@@ -89,6 +94,9 @@ def generate_launch_description():
         output='screen',
     )
 
+    # PX4 needs this sensor on its default Gazebo topic, so it cannot have a short name.
+    gz_range = ['/world/', world, '/model/', LaunchConfiguration('model'),
+                '_0/link/lidar_sensor_link/sensor/lidar/scan']
     # On a real drone, each sensor's own driver publishes these instead of the bridge.
     bridge = Node(
         package='ros_gz_bridge',
@@ -99,8 +107,9 @@ def generate_launch_description():
                    '/camera/image@sensor_msgs/msg/Image[gz.msgs.Image',
                    '/camera/depth_image@sensor_msgs/msg/Image[gz.msgs.Image',
                    '/camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
-                   '/camera_points/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked'],
-        remappings=[('/camera_points/points', '/camera/points')],
+                   '/camera_points/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
+                   [*gz_range, '@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan']],
+        remappings=[('/camera_points/points', '/camera/points'), (gz_range, '/range')],
         output='screen',
         on_exit=Shutdown(reason='Gazebo bridge stopped'),
     )

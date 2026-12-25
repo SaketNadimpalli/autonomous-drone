@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PX4's optical flow sensor, unchanged. PX4 looks for it by name, so flow_link and the
+     sensor names inside it must stay as they are. -->
+<sdf version="1.9">
+  <model name="flow_sensor">
+    <include merge="true">
+      <uri>model://optical_flow</uri>
+    </include>
+  </model>
+</sdf>

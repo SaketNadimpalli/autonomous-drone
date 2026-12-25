@@ -35,5 +35,32 @@
       <parent>base_link</parent>
       <child>camera_link</child>
     </joint>
+
+    <!-- Optical flow: underneath, facing down. Goes straight to PX4. -->
+    <frame name="flow_mount" attached_to="base_link">
+      <pose>0.03 0 -0.1 0 0 0</pose>
+    </frame>
+    <include merge="true">
+      <uri>model://flow_sensor</uri>
+      <pose relative_to="flow_mount"/>
+    </include>
+    <joint name="flow_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>flow_link</child>
+    </joint>
+
+    <!-- Rangefinder: underneath, pitched 90 degrees to face down. Goes straight to PX4.
+         PX4 fixes its name; it is not the 360 degree lidar. -->
+    <frame name="lidar_sensor_mount" attached_to="base_link">
+      <pose>-0.03 0 -0.1 0 1.570796 0</pose>
+    </frame>
+    <include merge="true">
+      <uri>model://rangefinder</uri>
+      <pose relative_to="lidar_sensor_mount"/>
+    </include>
+    <joint name="lidar_sensor_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar_sensor_link</child>
+    </joint>
   </model>
 </sdf>

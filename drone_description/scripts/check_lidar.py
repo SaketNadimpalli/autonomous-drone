@@ -27,7 +27,7 @@ def main():
     truth.record(node, duration)
     rclpy.try_shutdown()
 
-    errors, missing, blocked, beams, used = [], 0, 0, 0, 0
+    errors, near, missing, beams, used = [], [], 0, 0, 0
     for scan in scans:
         stamp = seconds(scan.header.stamp)
         if not truth.covers(stamp):
@@ -41,12 +41,14 @@ def main():
         seen = np.isfinite(measured)
         beams += wanted.sum()
         missing += (wanted & ~seen).sum()
-        blocked += (seen & (measured < 0.5) & (expected > 0.6)).sum()
+        near.append(seen & (measured < 0.5) & (expected > 0.6))
         errors.append((measured - expected)[wanted & seen])
     if used < 2:
         sys.exit(f'FAIL: got {len(scans)} scans, {used} of them at a known position. '
                  'Is everything running, and on the same clock?')
 
+    # A part of the drone blocks the same beam every time. One-off hits are just wall edges.
+    blocked = (np.mean(near, axis=0) > 0.5).sum()
     typical, high = np.percentile(np.abs(np.concatenate(errors)), [50, 95]) * 100
     rate = (len(scans) - 1) / (seconds(scans[-1].header.stamp) - seconds(scans[0].header.stamp))
     view = math.degrees(scans[-1].angle_increment * len(scans[-1].ranges))
@@ -55,7 +57,7 @@ def main():
     print(f'View         {view:.1f} deg')
     print(f'Error        typical {typical:.1f} cm, 95% of beams within {high:.1f} cm')
     print(f'Missing      {missing} of {beams} beams')
-    print(f'Blocked      {blocked} beams hit something on the drone')
+    print(f'Blocked      {blocked} of {len(near[0])} directions, by the drone itself')
     good = high < 5 and missing < 0.01 * beams and blocked == 0
     print('PASS' if good else 'FAIL')
     sys.exit(0 if good else 1)

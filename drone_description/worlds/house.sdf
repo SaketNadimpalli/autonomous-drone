@@ -94,6 +94,10 @@
       <longitude_deg> 8.546163739800146</longitude_deg>
       <elevation>0</elevation>
     </spherical_coordinates>
+    <include>
+      <uri>model://house_floor</uri>
+      <pose>2.5 2 0 0 0 0</pose>
+    </include>
     <model name="walls">
       <static>true</static>
       <pose>0 0 0 0 0 0</pose>

@@ -7,6 +7,7 @@ The mapping, planning and exploration algorithms are written from scratch.
 
 **Status:** in simulation, the drone takes off, lands, follows velocity commands, and
 publishes odometry, lidar scans and depth camera points that line up in RViz.
+It also has downward optical flow and a rangefinder. GPS is still on.
 
 ## Requirements
 
@@ -91,6 +92,14 @@ PX4's stock x500 settings (airframe 4001), so PX4's files stay unchanged.
 | | `/camera/depth_image` | `camera_optical_link` | Metres forward per pixel, 640 x 480, 15 Hz, 0.2 to 19 m |
 | | `/camera/camera_info` | `camera_optical_link` | Lens numbers for both images |
 | | `/camera/points` | `camera_link` | 3D points, 320 x 240, 15 Hz |
+| Rangefinder | `/range` | `lidar_sensor_link` | Underneath, one beam straight down, 50 Hz, 0.1 to 30 m |
+| Optical flow | PX4 only | `flow_link` | Underneath, 50 Hz. Sideways speed from watching the floor |
+
+PX4 reads the rangefinder and optical flow directly, and looks for them by name, so
+`lidar_sensor_link` and `flow_link` must keep those names. `/range` is a copy for ROS.
+
+Optical flow needs detail to track. The house floor has a wood pattern for this; over plain
+surfaces, such as the table top, it stops working and the position estimate gets worse.
 
 The camera is at the front, below the propellers, and sees 73 degrees across and 58 up and
 down. `inf` means nothing in range. Subscribe to its images and points with **reliable** QoS
@@ -116,6 +125,7 @@ With everything running, on the ground or in flight:
 ```bash
 ros2 run drone_description check_lidar.py
 ros2 run drone_description check_camera.py
+ros2 run drone_description check_range.py
 ```
 
 They compare the readings with the true distances in Gazebo, and print `PASS` or `FAIL`.
@@ -142,11 +152,17 @@ simulation only. Never carry it over to a real drone. The same goes for
 `UXRCE_DDS_SYNCT` 0, which keeps PX4 on the Gazebo clock. PX4 also resets its saved settings
 when `model` changes.
 
+`sim.launch.py` also sets `EKF2_RNG_A_VMAX` 0.1 and `EKF2_RNG_A_HMAX` 1.0, and **the real drone
+needs these too**. By default PX4 uses the rangefinder as its height reference in all low, slow
+flight. Flying off the edge of a table then looks like a sudden climb, and the drone dives.
+
 ## Frames
 
 ```
 map ──► odom ──► base_link ─┬► lidar_link
-  fixed   adapter      fixed └► camera_link ──► camera_optical_link
+  fixed   adapter      fixed ├► camera_link ──► camera_optical_link
+                             ├► flow_link
+                             └► lidar_sensor_link  (rangefinder)
 ```
 
 - `map -> odom` is fixed at zero for now. Localisation will later correct drift here.
