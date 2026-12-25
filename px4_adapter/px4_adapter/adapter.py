@@ -1,4 +1,5 @@
-"""PX4 adapter: the only node that knows about PX4.
+"""
+PX4 adapter: the only node that knows about PX4.
 
 In:   cmd_vel (geometry_msgs/Twist), body frame: x forward, y left, z up
       takeoff, land (std_srvs/Trigger)
@@ -9,8 +10,8 @@ from enum import Enum
 
 import rclpy
 from geometry_msgs.msg import Twist
-from px4_msgs.msg import (OffboardControlMode, TrajectorySetpoint, VehicleCommand,
-                          VehicleLocalPosition, VehicleStatus)
+from px4_msgs.msg import (FailsafeFlags, OffboardControlMode, TrajectorySetpoint,
+                          VehicleCommand, VehicleCommandAck, VehicleLocalPosition, VehicleStatus)
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
@@ -19,6 +20,27 @@ NAN = float('nan')
 DT = 0.05               # control loop period, 20 Hz (PX4 needs more than 2 Hz)
 WARMUP = 1.5            # s of streaming before PX4 accepts offboard mode
 TAKEOFF_TIMEOUT = 20.0  # s
+RELEASE_TIMEOUT = 5.0   # s to keep trying to move PX4 out of offboard once disarmed
+
+# PX4 (main mode, sub mode) pairs for VEHICLE_CMD_DO_SET_MODE
+MODE_OFFBOARD = (6.0, 0.0)
+MODE_LOITER = (4.0, 3.0)
+
+# PX4 problem flags that can stop an offboard takeoff, in plain words
+ARMING_PROBLEMS = {
+    'angular_velocity_invalid': 'no valid gyro data',
+    'attitude_invalid': 'no valid attitude estimate',
+    'local_position_invalid': 'no valid local position',
+    'local_velocity_invalid': 'no valid local velocity',
+    'offboard_control_signal_lost': 'PX4 is not receiving offboard setpoints',
+    'gcs_connection_lost': 'no ground station (only blocks arming if NAV_DLL_ACT > 0)',
+    'battery_unhealthy': 'battery unhealthy',
+    'battery_warning': 'battery low',
+    'geofence_breached': 'outside the geofence',
+    'fd_critical_failure': 'failure detector tripped',
+    'fd_esc_arming_failure': 'an ESC failed to arm',
+    'fd_motor_failure': 'motor failure',
+}
 
 
 class State(Enum):
@@ -54,11 +76,14 @@ class Px4Adapter(Node):
         self.state = State.IDLE
         self.pos = None
         self.status = None
+        self.flags = None
+        self.acks = {}            # latest PX4 answer to each command, by command id
         self.cmd = Twist()
         self.cmd_time = -1e9
         self.engaged = False      # True once PX4 is armed and in offboard mode
         self.state_start = 0.0
         self.last_request = 0.0
+        self.releasing = False    # True while moving a disarmed PX4 out of offboard
         self.home = (0.0, 0.0, 0.0)
         self.target_z = 0.0
         self.target_yaw = 0.0
@@ -78,6 +103,10 @@ class Px4Adapter(Node):
             VehicleLocalPosition, '/fmu/out/vehicle_local_position_v1', self.on_position, qos)
         self.create_subscription(
             VehicleStatus, '/fmu/out/vehicle_status_v1', self.on_status, qos)
+        self.create_subscription(
+            FailsafeFlags, '/fmu/out/failsafe_flags', self.on_flags, qos)
+        self.create_subscription(
+            VehicleCommandAck, '/fmu/out/vehicle_command_ack', self.on_ack, command_qos)
         self.create_subscription(Twist, 'cmd_vel', self.on_cmd, 10)
         self.create_service(Trigger, 'takeoff', self.on_takeoff)
         self.create_service(Trigger, 'land', self.on_land)
@@ -92,6 +121,12 @@ class Px4Adapter(Node):
 
     def on_status(self, msg):
         self.status = msg
+
+    def on_flags(self, msg):
+        self.flags = msg
+
+    def on_ack(self, msg):
+        self.acks[msg.command] = msg.result
 
     def on_cmd(self, msg):
         self.cmd = msg
@@ -108,6 +143,8 @@ class Px4Adapter(Node):
         self.target_z = self.pos.z - self.takeoff_height
         self.target_yaw = self.pos.heading
         self.engaged = False
+        self.releasing = False
+        self.acks.clear()
         self.set_state(State.TAKEOFF)
         return self.reply(response, True, f'Taking off to {self.takeoff_height:.1f} m.')
 
@@ -119,22 +156,45 @@ class Px4Adapter(Node):
 
     # ---------- control loop ----------
     def loop(self):
-        if self.state == State.TAKEOFF:
+        if self.state == State.IDLE:
+            self.do_idle()
+        elif self.state == State.TAKEOFF:
             self.do_takeoff()
         elif self.state == State.FLYING:
             self.do_flying()
         elif self.state == State.LANDING:
             self.do_landing()
 
+    def do_idle(self):
+        """
+        After a flight or failed takeoff, move a disarmed PX4 from offboard to loiter.
+
+        PX4 returns to the last selected mode when it disarms. Left in offboard with
+        no setpoints arriving, it fails its preflight checks.
+        """
+        if not self.releasing:
+            return
+        if self.armed():
+            self.releasing = False      # someone else is flying: leave the mode alone
+        elif self.now() - self.state_start > RELEASE_TIMEOUT:
+            self.releasing = False
+            if self.in_offboard():
+                self.get_logger().error('PX4 is still in offboard mode. '
+                                        'Run "commander mode auto:loiter" in its terminal.')
+        elif self.in_offboard() and self.now() - self.last_request > 1.0:
+            self.last_request = self.now()
+            self.set_mode(MODE_LOITER)
+
     def do_takeoff(self):
         self.send_setpoint([self.home[0], self.home[1], self.target_z], [NAN, NAN, NAN])
         elapsed = self.now() - self.state_start
         if elapsed > TAKEOFF_TIMEOUT:
-            self.get_logger().error('Takeoff timed out. Check the PX4 terminal.')
             if self.armed():
+                self.get_logger().error('Takeoff timed out while armed. Landing.')
                 self.start_landing()
             else:
-                self.set_state(State.IDLE)
+                self.get_logger().error(f'Takeoff timed out. {self.why_not_armed()}')
+                self.release_offboard()
             return
         if self.lost_control():
             return
@@ -143,7 +203,7 @@ class Px4Adapter(Node):
                 self.engaged = True
             elif elapsed > WARMUP and self.now() - self.last_request > 1.0:
                 self.last_request = self.now()
-                self.send_command(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 6.0)
+                self.set_mode(MODE_OFFBOARD)
                 self.send_command(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, 1.0)
         elif abs(self.pos.z - self.target_z) < 0.2:
             self.set_state(State.FLYING)
@@ -169,7 +229,7 @@ class Px4Adapter(Node):
 
     def do_landing(self):
         if not self.armed():
-            self.set_state(State.IDLE)
+            self.release_offboard()
         elif (self.status.nav_state != VehicleStatus.NAVIGATION_STATE_AUTO_LAND
                 and self.now() - self.state_start > 2.0):
             self.get_logger().warn('PX4 left land mode. Adapter standing down.')
@@ -178,8 +238,12 @@ class Px4Adapter(Node):
     def lost_control(self):
         """If PX4 or a pilot changes mode, stand down instead of fighting it."""
         if self.engaged and not (self.armed() and self.in_offboard()):
-            self.get_logger().warn('PX4 left offboard mode. Adapter standing down.')
-            self.set_state(State.IDLE)
+            if self.armed():
+                self.get_logger().warn('PX4 left offboard mode. Adapter standing down.')
+                self.set_state(State.IDLE)
+            else:
+                self.get_logger().warn('PX4 disarmed. Adapter standing down.')
+                self.release_offboard()
             return True
         return False
 
@@ -201,6 +265,25 @@ class Px4Adapter(Node):
         self.get_logger().info(f'{self.state.name} -> {state.name}')
         self.state = state
         self.state_start = self.now()
+
+    def release_offboard(self):
+        self.releasing = True
+        self.set_state(State.IDLE)
+
+    def why_not_armed(self):
+        """Explain a failed takeoff from PX4's command answers and problem flags."""
+        ack = self.acks.get(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM)
+        if ack is None:
+            return 'PX4 never answered the arm command.'
+        if ack == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED:
+            return 'PX4 accepted the arm command but is not armed now.'
+        if self.status.pre_flight_checks_pass:
+            return 'PX4 refused to arm although its preflight checks pass.'
+        problems = [text for flag, text in ARMING_PROBLEMS.items()
+                    if self.flags is not None and getattr(self.flags, flag)]
+        found = '; '.join(problems) or 'no known flag is set'
+        return (f'PX4 refused to arm, preflight checks failing. Possible causes: {found}. '
+                'Run "commander check" in the PX4 terminal for the full list.')
 
     def start_landing(self):
         self.send_command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
@@ -227,12 +310,17 @@ class Px4Adapter(Node):
         sp.yawspeed = NAN
         self.setpoint_pub.publish(sp)
 
-    def send_command(self, command, param1=0.0, param2=0.0):
+    def set_mode(self, mode):
+        main_mode, sub_mode = mode
+        self.send_command(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, main_mode, sub_mode)
+
+    def send_command(self, command, param1=0.0, param2=0.0, param3=0.0):
         msg = VehicleCommand()
         msg.timestamp = self.stamp()
         msg.command = command
         msg.param1 = param1
         msg.param2 = param2
+        msg.param3 = param3
         if command == VehicleCommand.VEHICLE_CMD_NAV_LAND:
             msg.param4 = NAN            # keep current heading
             msg.param5 = NAN            # land right here
