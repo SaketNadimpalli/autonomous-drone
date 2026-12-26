@@ -37,6 +37,18 @@ def find_model(context):
     raise RuntimeError(f'No drone model "{model}" in {OUR_MODELS} or {px4_models}')
 
 
+def choose_gps(context):
+    """Switch PX4's GPS on or off. Both are set every time, because PX4 remembers settings."""
+    on = LaunchConfiguration('gps').perform(context) == 'true'
+    return [
+        SetEnvironmentVariable('PX4_PARAM_SYS_HAS_GPS', '1' if on else '0'),
+        # Which parts of GPS to use: 7 is position, height and speed.
+        SetEnvironmentVariable('PX4_PARAM_EKF2_GPS_CTRL', '7' if on else '0'),
+        # What height is measured against: 1 is GPS, 0 is the barometer.
+        SetEnvironmentVariable('PX4_PARAM_EKF2_HGT_REF', '1' if on else '0'),
+    ]
+
+
 def start_gazebo(context):
     """Start the Gazebo server with a world from drone_description, or one of PX4's own."""
     world = LaunchConfiguration('world').perform(context) + '.sdf'
@@ -75,11 +87,10 @@ def generate_launch_description():
             # SIMULATION ONLY: PX4 runs on the Gazebo clock, like every ROS node here,
             # so it must not shift its timestamps to this computer's clock.
             'PX4_PARAM_UXRCE_DDS_SYNCT': '0',
-            # Real drone too: use the rangefinder as the height reference only when almost
-            # still and within 1 m of the floor. Otherwise flying off the edge of a table
-            # looks like a sudden climb, and PX4 dives into the floor.
-            'PX4_PARAM_EKF2_RNG_A_VMAX': '0.1',
-            'PX4_PARAM_EKF2_RNG_A_HMAX': '1.0',
+            # Real drone too: never use the rangefinder as the height reference. Flying off
+            # the edge of a table would look like a sudden climb, and PX4 would dive. A
+            # height limit of 0 switches it off. Optical flow still uses the rangefinder.
+            'PX4_PARAM_EKF2_RNG_A_HMAX': '0',
         },
         output='screen',
         on_exit=Shutdown(reason='PX4 stopped'),
@@ -125,10 +136,13 @@ def generate_launch_description():
                               description='Gazebo world, from drone_description or PX4'),
         DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false'],
                               description='Run without the Gazebo window'),
+        DeclareLaunchArgument('gps', default_value='true', choices=['true', 'false'],
+                              description='Let PX4 use GPS. Set false to fly like indoors'),
         DeclareLaunchArgument('px4_dir', default_value=os.path.expanduser('~/PX4-Autopilot'),
                               description='PX4 source folder'),
 
         OpaqueFunction(function=find_model),
+        OpaqueFunction(function=choose_gps),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', OUR_MODELS),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', models),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', worlds),

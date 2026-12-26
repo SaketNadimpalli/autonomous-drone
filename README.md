@@ -71,6 +71,7 @@ ros2 service call /land std_srvs/srv/Trigger
 |---|---|---|
 | `model` | `x500_explorer` | Drone model, from `drone_description` or PX4 |
 | `world` | `house` | Gazebo world, from `drone_description` or PX4. `default` is empty |
+| `gps` | `true` | Set `false` to fly without GPS, like indoors |
 | `headless` | `false` | Run without the Gazebo window |
 | `use_sim_time` | `true` | Run on the Gazebo clock. Set `false` on a real drone |
 | `log_level` | `info` | `debug` prints every state, command and PX4 answer |
@@ -152,9 +153,30 @@ simulation only. Never carry it over to a real drone. The same goes for
 `UXRCE_DDS_SYNCT` 0, which keeps PX4 on the Gazebo clock. PX4 also resets its saved settings
 when `model` changes.
 
-`sim.launch.py` also sets `EKF2_RNG_A_VMAX` 0.1 and `EKF2_RNG_A_HMAX` 1.0, and **the real drone
-needs these too**. By default PX4 uses the rangefinder as its height reference in all low, slow
-flight. Flying off the edge of a table then looks like a sudden climb, and the drone dives.
+`sim.launch.py` also sets `EKF2_RNG_A_HMAX` to 0, and **the real drone needs this too**. By
+default PX4 uses the rangefinder as its height reference in low, slow flight. Flying off the
+edge of a table then looks like a sudden climb, and the drone dives.
+
+### Flying without GPS
+
+```bash
+ros2 launch drone_bringup drone.launch.py gps:=false
+```
+
+PX4 then relies on optical flow, the rangefinder, the barometer and the compass, as it will
+indoors. One flight each, looping the house (about 17 m), steered by the true position:
+
+| | GPS on | GPS off |
+|---|---|---|
+| Position error after the loop | 0.07 m | 0.33 m |
+| Largest height error | 0.04 m | 0.20 m |
+
+- Hovering is not a fixed point: with no commands, the drone wandered 0.1 to 0.5 m in
+  6 to 12 s without GPS (0.25 m with it).
+- Crossing the plain table top makes speed, height and heading worse, by a different amount
+  each time. The height error changed by up to 0.56 m in one crossing.
+- PX4's hold, mission and return modes need GPS. Offboard flight and landing do not.
+- After landing, wait about 10 s for the motors to switch off before taking off again.
 
 ## Frames
 
@@ -185,7 +207,7 @@ Turns simple ROS commands into PX4 offboard control, and PX4's estimate into odo
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `takeoff_height` | 1.5 m | Height to climb to |
+| `takeoff_height` | 1.2 m | Height to climb to. Leaves room for the lidar under a 2 m doorway |
 | `min_height`, `max_height` | 0.5 m, 5.0 m | Height limits while flying |
 | `max_speed`, `max_climb` | 1.0 m/s, 0.5 m/s | Speed limits |
 | `max_yaw_rate` | 1.0 rad/s | Turn rate limit |

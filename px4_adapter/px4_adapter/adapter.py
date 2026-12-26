@@ -67,7 +67,7 @@ class Px4Adapter(Node):
 
     def __init__(self):
         super().__init__('px4_adapter')
-        self.takeoff_height = self.declare_parameter('takeoff_height', 1.5).value
+        self.takeoff_height = self.declare_parameter('takeoff_height', 1.2).value
         self.min_height = self.declare_parameter('min_height', 0.5).value
         self.max_height = self.declare_parameter('max_height', 5.0).value
         self.max_speed = self.declare_parameter('max_speed', 1.0).value
