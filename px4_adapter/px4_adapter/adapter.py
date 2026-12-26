@@ -4,6 +4,7 @@ PX4 adapter: the only node that knows about PX4.
 In:   cmd_vel (geometry_msgs/Twist), body frame: x forward, y left, z up
       takeoff, land (std_srvs/Trigger)
 Out:  odom (nav_msgs/Odometry) and the odom -> base_link transform
+      odom -> base_footprint transform: the same, but flat on the floor
       PX4 offboard setpoints and vehicle commands (PX4 uses NED: north, east, down)
 """
 import math
@@ -22,7 +23,7 @@ from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
 from px4_adapter.frames import (attitude_to_ros, body_to_ned, frd_to_flu, ned_to_enu,
-                                world_to_body)
+                                world_to_body, yaw_only)
 
 NAN = float('nan')
 DT = 0.05               # control loop period, 20 Hz (PX4 needs more than 2 Hz)
@@ -170,13 +171,22 @@ class Px4Adapter(Node):
         angular.x, angular.y, angular.z = rates
         self.odom_pub.publish(odom)
 
-        tf = TransformStamped()
-        tf.header = odom.header
-        tf.child_frame_id = odom.child_frame_id
-        t = tf.transform.translation
+        # base_footprint is the drone's shadow on the floor: no height, no tilt. SLAM uses it.
+        # It must go first: slam_toolbox starts on a scan as soon as base_link arrives, and
+        # skips the scan if base_footprint is not there yet.
+        x, y, z = position
+        self.tf.sendTransform([
+            self.transform(odom.header, 'base_footprint', (x, y, 0.0), yaw_only(attitude)),
+            self.transform(odom.header, 'base_link', (x, y, z), attitude),
+        ])
+
+    @staticmethod
+    def transform(header, child, position, attitude):
+        tf = TransformStamped(header=header, child_frame_id=child)
+        t, q = tf.transform.translation, tf.transform.rotation
         t.x, t.y, t.z = position
-        tf.transform.rotation = q
-        self.tf.sendTransform(tf)
+        q.w, q.x, q.y, q.z = attitude
+        return tf
 
     def on_cmd(self, msg):
         self.cmd = msg

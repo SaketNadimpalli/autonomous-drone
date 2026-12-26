@@ -13,6 +13,19 @@ Visualization Manager:
       Cell Size: 1
       Plane Cell Count: 40
       Color: 90; 90; 90
+    - Class: rviz_default_plugins/Map
+      Name: Map
+      Enabled: true
+      Value: true
+      Topic:
+        Value: /map
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+      Color Scheme: map
+      Alpha: 0.7
+      Draw Behind: true
     - Class: rviz_default_plugins/TF
       Name: TF
       Enabled: true
@@ -97,7 +110,7 @@ Visualization Manager:
       Class: rviz_default_plugins/Orbit
       Name: Current View
       Distance: 25
-      Pitch: 1.0
+      Pitch: 1.57
       Yaw: 3.9
       Target Frame: <Fixed Frame>
 Window Geometry:

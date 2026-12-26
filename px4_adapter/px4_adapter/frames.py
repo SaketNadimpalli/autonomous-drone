@@ -36,6 +36,13 @@ def attitude_to_ros(q):
     return s * (w + z), s * (x + y), s * (x - y), s * (w - z)
 
 
+def yaw_only(q):
+    """Keep the turn about the vertical axis and drop the tilt."""
+    w, x, y, z = q
+    yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+    return math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)
+
+
 def world_to_body(q, v):
     """Rotate a world-frame vector into the body frame, by the inverse of attitude q."""
     w, x, y, z = q

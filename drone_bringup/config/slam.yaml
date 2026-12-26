@@ -1,0 +1,32 @@
+scan_filter:
+  ros__parameters:
+    min_height: 0.8    # m, SLAM gets no scans below this
+
+# Settings for slam_toolbox: the ones that matter most, or differ from its defaults.
+# The rest come from /opt/ros/humble/share/slam_toolbox/config/mapper_params_online_async.yaml.
+slam_toolbox:
+  ros__parameters:
+    mode: mapping
+    map_frame: map
+    odom_frame: odom
+    base_frame: base_footprint    # flat: SLAM works in 2D and must not see tilt or height
+    scan_topic: /scan_flying      # from scan_filter: only scans taken at flying height
+
+    # The map
+    resolution: 0.05              # m per square
+    max_laser_range: 12.0         # m, ignore anything further
+    map_update_interval: 1.0      # s between new maps
+
+    # When to use a scan: after moving or turning this much
+    minimum_travel_distance: 0.2  # m
+    minimum_travel_heading: 0.2   # rad
+    minimum_time_interval: 0.2    # s
+
+    # Matching a scan to the map: how far the odometry guess may be off
+    use_scan_matching: true
+    correlation_search_space_dimension: 0.5   # m, width of the square it searches
+    coarse_search_angle_offset: 0.349         # rad each way
+
+    # Loop closure: recognise a place seen before, and correct the whole path to fit
+    do_loop_closing: true
+    loop_search_maximum_distance: 3.0         # m, how far away to look for one

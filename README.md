@@ -3,16 +3,17 @@
 An indoor drone that maps and explores a house by itself. It is built in simulation
 first, in 2D at a fixed height and then in full 3D, before moving to real hardware.
 
-The mapping, planning and exploration algorithms are written from scratch.
+SLAM uses `slam_toolbox`. The planning and exploration algorithms are our own.
 
 **Status:** in simulation, the drone takes off, lands, follows velocity commands, and
-publishes odometry, lidar scans and depth camera points that line up in RViz.
-It also has downward optical flow and a rangefinder. GPS is still on.
+publishes odometry, lidar scans and depth camera points. SLAM maps the house as it flies and
+corrects the drone's position, with or without GPS. It is still flown by hand.
 
 ## Requirements
 
 - Ubuntu 22.04, ROS 2 Humble, Gazebo Harmonic
 - `ros-humble-ros-gzharmonic` (the plain `ros-gz` packages are for an older Gazebo)
+- `ros-humble-slam-toolbox`
 - PX4 v1.17.0 in `~/PX4-Autopilot`, built once with `make px4_sitl`
 - Micro XRCE-DDS Agent v2.4.3
 - [px4_msgs](https://github.com/PX4/px4_msgs) on `release/1.17`
@@ -27,6 +28,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 └── autonomous-drone/       this repo, one ROS package per job
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
+    ├── drone_slam/         prepares lidar scans for SLAM
     └── px4_adapter/        the only node that talks to PX4
 ```
 
@@ -64,6 +66,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `drone.launch.py` | All modules. Switch any off, for example `control:=false` |
 | `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for the clock and sensors |
 | `control.launch.py` | The PX4 adapter |
+| `slam.launch.py` | The scan filter and `slam_toolbox` |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
 
@@ -164,31 +167,62 @@ ros2 launch drone_bringup drone.launch.py gps:=false
 ```
 
 PX4 then relies on optical flow, the rangefinder, the barometer and the compass, as it will
-indoors. One flight each, looping the house (about 17 m), steered by the true position:
+indoors. `EKF2_BARO_NOISE` drops from 3.5 to 0.5, so that PX4 trusts the barometer for height.
+With 3.5 the drone flew up to 0.4 m too high and hit the top of a doorway. A real barometer
+drifts more than this one, so the real drone will need its own number.
 
-| | GPS on | GPS off |
-|---|---|---|
-| Position error after the loop | 0.07 m | 0.33 m |
-| Largest height error | 0.04 m | 0.20 m |
-
-- Hovering is not a fixed point: with no commands, the drone wandered 0.1 to 0.5 m in
-  6 to 12 s without GPS (0.25 m with it).
-- Crossing the plain table top makes speed, height and heading worse, by a different amount
-  each time. The height error changed by up to 0.56 m in one crossing.
+- Height stays within about 0.15 m, and the position drifts (see SLAM below).
+- **Do not fly over the table.** Optical flow fails over its plain top, so PX4 misjudges its
+  speed and position. In testing the drone sometimes hit a wall, or the map was spoiled.
+- Hovering is not a fixed point, with or without GPS: with no commands, the drone wandered
+  0.1 to 0.5 m in 6 to 12 s.
 - PX4's hold, mission and return modes need GPS. Offboard flight and landing do not.
 - After landing, wait about 10 s for the motors to switch off before taking off again.
+
+## SLAM
+
+`slam_toolbox` builds the map from the lidar, and uses it to correct the drone's position.
+
+```
+/scan ──► scan_filter ──► /scan_flying ──► slam_toolbox ─┬► /map
+              ▲                               ▲          └► map -> odom
+            /odom                 odom -> base_footprint
+```
+
+- `scan_filter` (ours, in `drone_slam`) passes scans on only above 0.8 m. The map starts at
+  takeoff. SLAM keeps its first scan for good, and one from the ground spoiled the map.
+- `slam_toolbox` matches each scan to the map, then publishes how far off PX4's estimate is.
+- Settings are in `drone_bringup/config/slam.yaml`.
+
+One loop of the house, about 17 m. Position error is after lining each path up with the truth:
+
+| | PX4 alone, typical | With SLAM, typical | With SLAM, end of loop |
+|---|---|---|---|
+| GPS on (1 flight) | 0.05 m | 0.02 m | 0.02 m |
+| GPS off (2 flights) | 0.12 m | 0.02 to 0.03 m | 0.04 to 0.05 m |
+
+Every wall square in these maps was within 7.5 cm of a real wall or furniture. During fast
+turns the error briefly reached 0.2 to 0.3 m.
+
+- SLAM corrects x, y and heading. Height still comes from PX4.
+- PX4 does not use the correction yet, so SLAM does not help it hover or fly straighter.
+- The map is a slice at the lidar's height: low furniture, such as the table, is not in it.
+
+Restarting the launch starts a new map.
 
 ## Frames
 
 ```
-map ──► odom ──► base_link ─┬► lidar_link
-  fixed   adapter      fixed ├► camera_link ──► camera_optical_link
-                             ├► flow_link
-                             └► lidar_sensor_link  (rangefinder)
+map ──► odom ─┬► base_link ─┬► lidar_link
+   SLAM       │             ├► camera_link ──► camera_optical_link
+              │             ├► flow_link
+              │             └► lidar_sensor_link  (rangefinder)
+              └► base_footprint
 ```
 
-- `map -> odom` is fixed at zero for now. Localisation will later correct drift here.
+- `map -> odom` is SLAM's correction. With `slam:=false` it is fixed at zero.
 - `odom -> base_link` is PX4's position estimate, so it drifts slowly.
+- `base_footprint` is `base_link` without height or tilt, because SLAM works in 2D.
 - `base_link -> <sensor>_link` is read from the drone's model file.
 - `camera_optical_link` uses the ROS image axes: x right, y down, z forward.
 - Everything uses ROS conventions: x forward, y left, z up. PX4's north-east-down is
@@ -203,7 +237,7 @@ Turns simple ROS commands into PX4 offboard control, and PX4's estimate into odo
 | `/cmd_vel` | `geometry_msgs/Twist` | Body-frame velocity: x forward, y left, z up |
 | `/takeoff` | `std_srvs/Trigger` | Arm and climb to `takeoff_height` |
 | `/land` | `std_srvs/Trigger` | Land at the current position |
-| `/odom` | `nav_msgs/Odometry` | Published at about 40 Hz, with the `odom -> base_link` transform |
+| `/odom` | `nav_msgs/Odometry` | Published at about 40 Hz, with the `odom -> base_link` and `base_footprint` transforms |
 
 | Parameter | Default | Meaning |
 |---|---|---|
