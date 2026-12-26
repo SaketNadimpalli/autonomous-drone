@@ -3,6 +3,8 @@ PX4 adapter: the only node that knows about PX4.
 
 In:   cmd_vel (geometry_msgs/Twist), body frame: x forward, y left, z up
       takeoff, land (std_srvs/Trigger)
+      slam_pose (geometry_msgs/PoseStamped): where SLAM says the drone is. PX4 gets it as an
+      outside position, and uses it if EKF2_EV_CTRL is set
 Out:  odom (nav_msgs/Odometry) and the odom -> base_link transform
       odom -> base_footprint transform: the same, but flat on the floor
       PX4 offboard setpoints and vehicle commands (PX4 uses NED: north, east, down)
@@ -11,7 +13,7 @@ import math
 from enum import Enum
 
 import rclpy
-from geometry_msgs.msg import TransformStamped, Twist
+from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from px4_msgs.msg import (FailsafeFlags, OffboardControlMode, TrajectorySetpoint,
                           VehicleCommand, VehicleCommandAck, VehicleLocalPosition,
@@ -22,14 +24,17 @@ from rclpy.time import Time
 from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
-from px4_adapter.frames import (attitude_to_ros, body_to_ned, frd_to_flu, ned_to_enu,
-                                world_to_body, yaw_only)
+from px4_adapter.frames import (attitude_to_ros, body_to_ned, flat, frd_to_flu, ned_to_enu,
+                                swap_heading, world_to_body, yaw_of)
+from px4_adapter.slam_track import SlamTrack
 
 NAN = float('nan')
 DT = 0.05               # control loop period, 20 Hz (PX4 needs more than 2 Hz)
 WARMUP = 1.5            # s of streaming before PX4 accepts offboard mode
 ODOM_PERIOD = 0.02      # s, shortest gap between odometry messages
 TAKEOFF_TIMEOUT = 20.0  # s
+SLAM_TIMEOUT = 1.0      # s without a SLAM position before PX4 stops getting it
+SLOW = 0.2              # m/s, slow enough to pick a spot to hold
 RELEASE_TIMEOUT = 5.0   # s to keep trying to move PX4 out of offboard once disarmed
 
 # PX4 (main mode, sub mode) pairs for VEHICLE_CMD_DO_SET_MODE
@@ -92,6 +97,9 @@ class Px4Adapter(Node):
         self.home = (0.0, 0.0, 0.0)
         self.target_z = 0.0
         self.target_yaw = 0.0
+        self.hold = None          # north and east of the spot to stay at, when not told to move
+        self.hold_resets = None
+        self.slam = SlamTrack(SLAM_TIMEOUT)
 
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -114,6 +122,9 @@ class Px4Adapter(Node):
             VehicleCommandAck, '/fmu/out/vehicle_command_ack', self.on_ack, command_qos)
         self.create_subscription(
             VehicleOdometry, '/fmu/out/vehicle_odometry', self.on_odometry, qos)
+        self.slam_pub = self.create_publisher(
+            VehicleOdometry, '/fmu/in/vehicle_visual_odometry', qos)
+        self.create_subscription(PoseStamped, 'slam_pose', self.on_slam_pose, 10)
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
         self.tf = TransformBroadcaster(self)
         self.create_subscription(Twist, 'cmd_vel', self.on_cmd, 10)
@@ -175,10 +186,39 @@ class Px4Adapter(Node):
         # It must go first: slam_toolbox starts on a scan as soon as base_link arrives, and
         # skips the scan if base_footprint is not there yet.
         x, y, z = position
+        yaw = yaw_of(attitude)
         self.tf.sendTransform([
-            self.transform(odom.header, 'base_footprint', (x, y, 0.0), yaw_only(attitude)),
+            self.transform(odom.header, 'base_footprint', (x, y, 0.0), flat(yaw)),
             self.transform(odom.header, 'base_link', (x, y, z), attitude),
         ])
+
+        east, north, _ = ned_to_enu([float(v) for v in msg.velocity])
+        self.slam.add_motion(msg.timestamp_sample * 1e-6, east, north, rates[2], yaw)
+        self.send_slam_position(msg)
+
+    def on_slam_pose(self, msg):
+        p, q = msg.pose.position, msg.pose.orientation
+        self.slam.add_fix(Time.from_msg(msg.header.stamp).nanoseconds * 1e-9,
+                          p.x, p.y, yaw_of((q.w, q.x, q.y, q.z)))
+
+    def send_slam_position(self, px4):
+        """Give PX4 the drone's place on SLAM's map, at the time of PX4's own estimate."""
+        place = self.slam.position()
+        if place is None:
+            return
+        x, y, yaw = place
+        msg = VehicleOdometry()
+        msg.timestamp = self.stamp()
+        msg.timestamp_sample = px4.timestamp_sample
+        msg.pose_frame = VehicleOdometry.POSE_FRAME_NED
+        # PX4 needs a height to accept the message, but is not set to use it.
+        msg.position = [y, x, float(px4.position[2])]
+        msg.q = list(flat(swap_heading(yaw)))
+        msg.velocity_frame = VehicleOdometry.VELOCITY_FRAME_UNKNOWN
+        for field in ('velocity', 'angular_velocity', 'position_variance',
+                      'orientation_variance', 'velocity_variance'):
+            setattr(msg, field, [NAN] * 3)
+        self.slam_pub.publish(msg)
 
     @staticmethod
     def transform(header, child, position, attitude):
@@ -293,7 +333,23 @@ class Px4Adapter(Node):
         # ROS yaw is anticlockwise-positive, NED yaw is clockwise-positive.
         yaw = self.target_yaw - clamp(cmd.angular.z, -self.max_yaw_rate, self.max_yaw_rate) * DT
         self.target_yaw = math.atan2(math.sin(yaw), math.cos(yaw))
-        self.send_setpoint([NAN, NAN, self.target_z], [north, east, NAN])
+        if speed > 0.0:
+            self.hold = None
+            self.send_setpoint([NAN, NAN, self.target_z], [north, east, NAN])
+        elif self.find_hold():
+            self.send_setpoint([*self.hold, self.target_z], [NAN, NAN, NAN])
+        else:
+            self.send_setpoint([NAN, NAN, self.target_z], [0.0, 0.0, NAN])
+
+    def find_hold(self):
+        """Pick the spot to stay at, once the drone has slowed down."""
+        # After a jump in PX4's estimate the old spot means nothing: pick a new one.
+        if self.hold_resets != self.pos.xy_reset_counter:
+            self.hold = None
+        if self.hold is None and math.hypot(self.pos.vx, self.pos.vy) < SLOW:
+            self.hold = (self.pos.x, self.pos.y)
+            self.hold_resets = self.pos.xy_reset_counter
+        return self.hold is not None
 
     def do_landing(self):
         if not self.armed():
@@ -330,6 +386,7 @@ class Px4Adapter(Node):
         return self.status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
 
     def set_state(self, state):
+        self.hold = None
         self.get_logger().info(f'{self.state.name} -> {state.name}')
         self.state = state
         self.state_start = self.now()

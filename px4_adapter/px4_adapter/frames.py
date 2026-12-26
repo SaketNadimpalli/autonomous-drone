@@ -36,11 +36,20 @@ def attitude_to_ros(q):
     return s * (w + z), s * (x + y), s * (x - y), s * (w - z)
 
 
-def yaw_only(q):
-    """Keep the turn about the vertical axis and drop the tilt."""
+def yaw_of(q):
+    """Return the turn about the vertical axis."""
     w, x, y, z = q
-    yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+def flat(yaw):
+    """Make an attitude that is turned but not tilted."""
     return math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)
+
+
+def swap_heading(yaw):
+    """Turn a ROS yaw (from east, anticlockwise) into a PX4 heading (from north, clockwise)."""
+    return math.pi / 2 - yaw
 
 
 def world_to_body(q, v):

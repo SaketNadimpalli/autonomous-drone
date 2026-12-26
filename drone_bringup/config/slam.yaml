@@ -2,6 +2,13 @@ scan_filter:
   ros__parameters:
     min_height: 0.8    # m, SLAM gets no scans below this
 
+scan_matcher:
+  ros__parameters:
+    rate: 10.0         # positions per second. PX4 gets nothing after 1 s without one
+    min_score: 0.6     # share of lidar points that must land on a wall to trust the match
+    max_range: 12.0    # m
+    use_every: 4       # use every 4th lidar beam: plenty, and quicker
+
 # Settings for slam_toolbox: the ones that matter most, or differ from its defaults.
 # The rest come from /opt/ros/humble/share/slam_toolbox/config/mapper_params_online_async.yaml.
 slam_toolbox:

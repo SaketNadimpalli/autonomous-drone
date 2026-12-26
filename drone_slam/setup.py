@@ -15,7 +15,7 @@ setup(
     zip_safe=True,
     maintainer='saket',
     maintainer_email='saket.nadimpalla@gmail.com',
-    description='Prepares lidar scans for SLAM',
+    description='Feeds lidar scans to SLAM and finds the drone on its map',
     license='TODO: License declaration',
     extras_require={
         'test': [
@@ -24,7 +24,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'scan_filter = drone_slam.scan_filter:main'
+            'scan_filter = drone_slam.scan_filter:main',
+            'scan_matcher = drone_slam.scan_matcher:main'
         ],
     },
 )

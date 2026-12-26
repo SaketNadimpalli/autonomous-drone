@@ -1,5 +1,5 @@
 """
-Start SLAM: our scan filter, then slam_toolbox.
+Start SLAM: our scan filter, slam_toolbox, and our scan matcher.
 
 slam_toolbox uses its own default settings, with config/slam.yaml on top.
 """
@@ -21,6 +21,13 @@ def generate_launch_description():
             package='drone_slam',
             executable='scan_filter',
             name='scan_filter',
+            parameters=[config, {'use_sim_time': LaunchConfiguration('use_sim_time')}],
+            output='screen',
+        ),
+        Node(
+            package='drone_slam',
+            executable='scan_matcher',
+            name='scan_matcher',
             parameters=[config, {'use_sim_time': LaunchConfiguration('use_sim_time')}],
             output='screen',
         ),

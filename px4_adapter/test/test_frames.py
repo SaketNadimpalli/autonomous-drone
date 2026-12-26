@@ -1,8 +1,8 @@
 """Check the frame conversions against cases that are easy to picture."""
 import math
 
-from px4_adapter.frames import (attitude_to_ros, body_to_ned, ned_to_enu, world_to_body,
-                                yaw_only)
+from px4_adapter.frames import (attitude_to_ros, body_to_ned, flat, ned_to_enu, swap_heading,
+                                world_to_body, yaw_of)
 import pytest
 
 
@@ -43,9 +43,15 @@ def test_velocity_round_trip():
         assert body == pytest.approx((1.0, 0.5, 0.0))
 
 
-def test_yaw_only_drops_the_tilt():
+def test_flat_drops_the_tilt():
     # Turned 0.7 rad with the nose 0.2 rad down: the turn stays, the tilt goes.
     cy, sy = math.cos(0.35), math.sin(0.35)
     cp, sp = math.cos(0.1), math.sin(0.1)
-    flat = yaw_only((cy * cp, -sy * sp, cy * sp, sy * cp))
-    assert flat == pytest.approx((cy, 0.0, 0.0, sy))
+    upright = flat(yaw_of((cy * cp, -sy * sp, cy * sp, sy * cp)))
+    assert upright == pytest.approx((cy, 0.0, 0.0, sy))
+
+
+def test_heading_to_px4_and_back():
+    for yaw in (0.0, 1.0, -2.0):
+        back = yaw_of(attitude_to_ros(flat(swap_heading(yaw))))
+        assert math.cos(back - yaw) == pytest.approx(1.0)
