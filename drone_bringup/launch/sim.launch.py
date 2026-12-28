@@ -96,6 +96,12 @@ def generate_launch_description():
             # the edge of a table would look like a sudden climb, and PX4 would dive. A
             # height limit of 0 switches it off. Optical flow still uses the rangefinder.
             'PX4_PARAM_EKF2_RNG_A_HMAX': '0',
+            # How far off optical flow may be, in rad/s, at its best and at its worst. PX4's
+            # 0.15 and 0.5 trust it too much: turning on the spot and flying over the table
+            # both look like sliding, which moved the drone and upset its height. Now flow is
+            # a backup, and SLAM (or GPS) leads.
+            'PX4_PARAM_EKF2_OF_N_MIN': '1.0',
+            'PX4_PARAM_EKF2_OF_N_MAX': '2.0',
         },
         output='screen',
         on_exit=Shutdown(reason='PX4 stopped'),
@@ -141,7 +147,7 @@ def generate_launch_description():
                               description='Gazebo world, from drone_description or PX4'),
         DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false'],
                               description='Run without the Gazebo window'),
-        DeclareLaunchArgument('gps', default_value='true', choices=['true', 'false'],
+        DeclareLaunchArgument('gps', default_value='false', choices=['true', 'false'],
                               description='Let PX4 use GPS. Set false to fly like indoors'),
         DeclareLaunchArgument('px4_dir', default_value=os.path.expanduser('~/PX4-Autopilot'),
                               description='PX4 source folder'),

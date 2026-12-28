@@ -76,7 +76,7 @@ ros2 service call /land std_srvs/srv/Trigger
 |---|---|---|
 | `model` | `x500_explorer` | Drone model, from `drone_description` or PX4 |
 | `world` | `house` | Gazebo world, from `drone_description` or PX4. `default` is empty |
-| `gps` | `true` | Set `false` to fly without GPS, like indoors |
+| `gps` | `false` | Set `true` to fly with GPS. SLAM then only watches |
 | `headless` | `false` | Run without the Gazebo window |
 | `use_sim_time` | `true` | Run on the Gazebo clock. Set `false` on a real drone |
 | `log_level` | `info` | `debug` prints every state, command and PX4 answer |
@@ -165,17 +165,22 @@ edge of a table then looks like a sudden climb, and the drone dives.
 ### Flying without GPS
 
 ```bash
-ros2 launch drone_bringup drone.launch.py gps:=false
+ros2 launch drone_bringup drone.launch.py
 ```
 
-PX4 then relies on optical flow, the rangefinder, the barometer and the compass, as it will
+This is the default. PX4 relies on SLAM, optical flow, the rangefinder, the barometer and the compass, as it will
 indoors. `EKF2_BARO_NOISE` drops from 3.5 to 0.5, so that PX4 trusts the barometer for height.
 With 3.5 the drone flew up to 0.4 m too high and hit the top of a doorway. A real barometer
 drifts more than this one, so the real drone will need its own number.
 
 - PX4 also gets its position and heading from SLAM (`EKF2_EV_CTRL` 9), which stops the drift.
   With GPS on, SLAM only watches.
-- If SLAM stops, PX4 carries on with optical flow and starts to drift. **Do not fly over the
+- Optical flow is only a backup (`EKF2_OF_N_MIN` 1.0, `EKF2_OF_N_MAX` 2.0). The simulated flow
+  camera averages whatever floor detail it sees, so turning on the spot looks like sliding. With
+  PX4's own 0.15 and 0.5, turning over the table moved the drone up to 1.2 m, upset its height,
+  and doubled the walls on the map. The real sensor will need its own numbers.
+- If SLAM stops, PX4 carries on with optical flow and starts to drift. It held still for 20 s,
+  but one turn moved it 0.65 m, so land. **Do not fly over the
   table then**: optical flow fails over its plain top, and the drone has hit walls that way.
 - Height comes from the barometer, and was up to 0.2 m off.
 - PX4's hold, mission and return modes need GPS. Offboard flight and landing do not.
