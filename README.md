@@ -8,7 +8,7 @@ SLAM uses `slam_toolbox`. The planning and exploration algorithms are our own.
 **Status:** in simulation, the drone takes off, lands, follows velocity commands, and
 publishes odometry, lidar scans and depth camera points. SLAM maps the house as it flies and
 corrects the drone's position. Without GPS, PX4 flies on that position. Click a goal in RViz
-and it flies there by itself. It does not explore by itself yet.
+and it flies there by itself, or call `/explore` and it maps the whole house by itself.
 
 Problems, causes and fixes are written up in the [journal](JOURNAL.md).
 
@@ -31,6 +31,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 └── autonomous-drone/       this repo, one ROS package per job
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
+    ├── drone_exploration/  chooses where to fly next, to see the whole house
     ├── drone_planning/     the safety map, A* routes across it, and following them
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
     └── px4_adapter/        the only node that talks to PX4
@@ -60,6 +61,7 @@ Take off and land from a third terminal:
 
 ```bash
 ros2 service call /takeoff std_srvs/srv/Trigger
+ros2 service call /explore std_srvs/srv/Trigger   # map the house by itself
 ros2 service call /land std_srvs/srv/Trigger
 ```
 
@@ -72,6 +74,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `control.launch.py` | The PX4 adapter |
 | `slam.launch.py` | `slam_toolbox`, the scan filter and the scan matcher |
 | `planning.launch.py` | The safety map, the route planner and the route follower |
+| `exploration.launch.py` | The explorer, which waits for `/explore` |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
 
@@ -297,6 +300,43 @@ Tested in the house: a tour of all four rooms, with GPS on and off, never came c
 to a wall (the propellers reach 0.39 m). It flew around a new pillar without touching it.
 
 Settings for all three are in `drone_bringup/config/planning.yaml`.
+
+## Exploring
+
+Take off, wait until the drone hovers, then call `/explore`. It flies through the house until
+nothing is left to see, and then flies back to where it started exploring. It does not land.
+
+**To stop it, press any key in the keyboard terminal.** Clicking a goal or landing stops it too.
+
+```
+/map and /safety_map ─► explorer ─► /goal_pose ─► planner ─► follower
+         ▲                                                      │
+         └──────────── the drone moves and sees more ◄──────────┘
+```
+
+`explorer` does what you do when you click goals, so the planner and follower do not know the
+difference. Each new map:
+
+1. It finds the **edges**: lines of free floor next to unseen places. RViz shows them in yellow,
+   and the best one in orange.
+2. It works out what flying to each edge would really cost, with the same costs as the planner.
+3. It goes to the best one: a long edge for a short flight. It looks past an edge from the
+   closest place with a clear view.
+4. It keeps that goal until the edge has been seen, so it does not keep changing its mind.
+   If it gets nowhere for 10 s, it gives up on that edge.
+
+How it chooses is explained in `drone_exploration/edges.py`. Settings are in
+`drone_bringup/config/exploration.yaml`. Raise `shortest_edge` to skip small corners behind
+furniture and finish sooner.
+
+Tested in the house with seven explorations, four with GPS off and three with it on:
+
+- All seven saw the whole floor at the lidar's height, about 73 m2.
+- The five that were given time to finish took 31 to 73 s, plus 13 to 22 s to fly back.
+- The drone never came closer than 0.43 m to a wall. Walls on the maps were within 6 cm.
+
+**Limits:** it always takes the best edge right now and does not plan a whole tour, so it sometimes
+flies back through rooms. "Seen" means seen at the lidar's height, not under tables.
 
 ## Frames
 

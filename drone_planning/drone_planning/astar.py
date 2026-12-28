@@ -40,9 +40,21 @@ def least_distance(a, b):
     return max(down, across) + (DIAGONAL - 1) * min(down, across)
 
 
+def neighbours(price, square):
+    """Yield each square the drone can move to from this one, and what the move costs."""
+    r, c = square
+    for dr, dc, length in MOVES:
+        nr, nc = r + dr, c + dc
+        if not (0 <= nr < len(price) and 0 <= nc < len(price[0])) or price[nr][nc] == math.inf:
+            continue
+        # No squeezing diagonally past the corner of a blocked square.
+        if dr and dc and (price[r][nc] == math.inf or price[nr][c] == math.inf):
+            continue
+        yield (nr, nc), length * (price[r][c] + price[nr][nc]) / 2
+
+
 def find_route(price, start, goal):
     """Return the cheapest list of squares from start to goal, or None if there is none."""
-    rows, columns = price.shape
     if not (np.isfinite(price[start]) and np.isfinite(price[goal])):
         return None
     price = price.tolist()              # plain lists are much quicker to read one by one
@@ -61,20 +73,38 @@ def find_route(price, start, goal):
         if here in finished:
             continue                    # an old entry: we found a cheaper way since
         finished.add(here)
-        r, c = here
-        for dr, dc, length in MOVES:
-            nr, nc = r + dr, c + dc
-            if not (0 <= nr < rows and 0 <= nc < columns) or price[nr][nc] == math.inf:
-                continue
-            # No squeezing diagonally past the corner of a blocked square.
-            if dr and dc and (price[r][nc] == math.inf or price[nr][c] == math.inf):
-                continue
-            total = best[here] + length * (price[r][c] + price[nr][nc]) / 2
-            if total < best.get((nr, nc), math.inf):
-                best[nr, nc] = total
-                came_from[nr, nc] = here
-                heapq.heappush(to_try, (total + least_distance((nr, nc), goal), (nr, nc)))
+        for there, step in neighbours(price, here):
+            total = best[here] + step
+            if total < best.get(there, math.inf):
+                best[there] = total
+                came_from[there] = here
+                heapq.heappush(to_try, (total + least_distance(there, goal), there))
     return None
+
+
+def costs_from(price, start):
+    """
+    Return the cost of the cheapest route from start to every square. No way there is inf.
+
+    This is find_route without a goal to pull it along (Dijkstra's algorithm). It is slower
+    than one route, but much quicker than a route to every square.
+    """
+    costs = np.full(price.shape, np.inf)
+    if not np.isfinite(price[start]):
+        return costs
+    price = price.tolist()
+    best = {start: 0.0}
+    to_try = [(0.0, start)]
+    while to_try:
+        cost, here = heapq.heappop(to_try)
+        if cost > best[here]:
+            continue
+        costs[here] = cost
+        for there, step in neighbours(price, here):
+            if cost + step < best.get(there, math.inf):
+                best[there] = cost + step
+                heapq.heappush(to_try, (cost + step, there))
+    return costs
 
 
 def line_price(price, a, b):

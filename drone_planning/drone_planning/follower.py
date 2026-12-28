@@ -42,6 +42,7 @@ GO_AGAIN = 0.15         # m of extra room needed to set off again after stopping
 SLIDING = 0.1           # m/s, moving slower than this counts as standing still
 IN_THE_WAY = 'something is in the way.'
 NO_ROUTE = 'there is no route.'
+NEW_GOAL = 0.3          # s to wait for the route to a new goal, before stopping
 PATIENCE = 2.0          # s to wait before looking around
 LOOK_RATE = 0.3         # rad/s, slow, because turning can move the drone sideways
 COSTLIEST = 90          # the highest value of a free square on the safety map
@@ -61,6 +62,7 @@ class Follower(Node):
         self.delay = self.declare_parameter('delay', 1.2).value
 
         self.goal = None            # (x, y, heading), while flying to it
+        self.goal_time = 0.0
         self.route = []
         self.final = False          # True on the last bit, after the planner has finished
         self.map = None             # its info, squares and prices
@@ -94,6 +96,7 @@ class Follower(Node):
         q = msg.pose.orientation
         heading = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         self.goal = (msg.pose.position.x, msg.pose.position.y, heading)
+        self.goal_time = self.get_clock().now().nanoseconds * 1e-9
         self.route = []             # the old route is for the old goal
         self.final = False
         self.reason = None
@@ -189,7 +192,8 @@ class Follower(Node):
             if to_go < CLOSE_ENOUGH / 2:
                 target = place      # near enough: only turn
         elif len(self.route) < 2:
-            return NO_ROUTE
+            # Give the planner a moment, instead of stopping at every new goal.
+            return None if now - self.goal_time < NEW_GOAL else NO_ROUTE
         else:
             target = choose_carrot(self.route, place, self.look_ahead, self.is_clear)
             to_go = route_length(self.route) - progress(self.route, place)

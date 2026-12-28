@@ -9,6 +9,7 @@
 
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>drone_description</exec_depend>
+  <exec_depend>drone_exploration</exec_depend>
   <exec_depend>drone_planning</exec_depend>
   <exec_depend>drone_slam</exec_depend>
   <exec_depend>launch</exec_depend>

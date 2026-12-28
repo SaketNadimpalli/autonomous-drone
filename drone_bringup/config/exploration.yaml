@@ -1,0 +1,10 @@
+# Settings for drone_exploration.
+explorer:
+  ros__parameters:
+    shortest_edge: 0.3    # m, shorter edges of the seen area are not worth a visit
+    long_edge: 1.5        # m, longer than this counts as no better
+    near_cost: 2.0        # m, added to every route. Less makes it prefer small edges close by
+    view_distance: 3.0    # m, how far from an edge it may be to look past it
+    patience: 10.0        # s without getting anywhere, before it gives up on an edge
+    wall_penalty: 4.0     # the same as the planner's, so both agree on what a route costs
+    escape_distance: 0.5  # m, the same as the planner's

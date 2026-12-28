@@ -18,6 +18,7 @@ MODULES = {
     'control': 'the PX4 adapter',
     'slam': 'slam_toolbox, which builds the map and corrects the position',
     'planning': 'the safety map, route planner and route follower',
+    'exploration': 'the explorer, which waits for /explore',
     'frames': 'the fixed transforms',
     'rviz': 'RViz',
 }

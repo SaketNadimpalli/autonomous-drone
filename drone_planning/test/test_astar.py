@@ -1,8 +1,8 @@
 """Check A* on small maps, where the best route is known or can be worked out another way."""
 import math
 
-from drone_planning.astar import (find_route, line_price, nearest_free, square_prices,
-                                  straighten)
+from drone_planning.astar import (costs_from, find_route, line_price, nearest_free,
+                                  square_prices, straighten)
 import numpy as np
 import pytest
 
@@ -47,6 +47,7 @@ def test_route_is_the_cheapest_there_is(seed):
     price = square_prices(cost, 4.0)
     route = find_route(price, (0, 0), (13, 13))
     best = cheapest_by_brute_force(price, (0, 0), (13, 13))
+    assert costs_from(price, (0, 0))[13, 13] == pytest.approx(best)
     if route is None:
         assert best == math.inf
     else:

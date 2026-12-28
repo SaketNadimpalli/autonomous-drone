@@ -4,6 +4,17 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-28: The explorer waited at a goal that had become unreachable
+
+**Seen:** on one of the first explorations, the drone hovered for 10 s doing nothing.
+
+**Cause:** as the map grew, the place it was flying to turned out to be too close to a wall. The
+planner refused it, but the explorer only gave up once the drone had stood still for 10 s.
+
+**Fix:** the explorer checks its goal against every new map, and picks another at once.
+
+**Learned:** a goal that was fine when it was picked can go bad later. Keep checking it.
+
 ## 2026-12-28: The drone flew into a pillar that was not on the map (`98499ae`)
 
 **Seen:** while testing the new route follower, I put a pillar in the drone's way. It hit it, even
@@ -132,6 +143,8 @@ checks once commands stop arriving.
 - **Turn more while moving.** The drone slows down to turn, and nearly stops for sharp corners. It
   could keep its speed and turn on the way, which would make routes quicker. (Noticed flying
   routes by clicking goals, 2026-12-28.)
+- **Plan a whole tour when exploring.** It takes the best edge right now, so it sometimes flies back
+  through rooms it has already seen.
 
 ## Template
 
