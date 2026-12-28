@@ -4,6 +4,25 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-28: The 3D map kept six processor cores busy
+
+**Seen:** the first version of the voxel mapper worked, but used over 6 processor cores for 5 small
+images a second. A Pi 5 has 4.
+
+**Cause:** numpy's `@` spreads a multiplication over every core and keeps them all busy, even when
+the job is tiny.
+
+**Fix:** `np.einsum` does the same sum on one core.
+
+**Result:** about 0.4 of a core, with the same map.
+
+**Went wrong on the way:** the first score said the map was 17 cm off. The map was right and the
+score was wrong: the map is turned by about 5 degrees from Gazebo's axes, because PX4's compass
+starts that way, and its height 0 is the parked drone's body, not the floor. Lined up once per
+flight, the typical error is 1.5 cm.
+
+**Learned:** measure processor use, not only the result. And when a check fails, check the check.
+
 ## 2026-12-28: Height without GPS was up to 22 cm off (`07b7f2e`)
 
 **Seen:** without GPS the drone flew up to 22 cm lower than PX4 thought. That would smear a 3D map.

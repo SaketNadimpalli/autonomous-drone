@@ -35,6 +35,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
     ├── drone_height/       the height, from the rangefinder
     ├── drone_planning/     the safety map, A* routes across it, and following them
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
+    ├── drone_voxels/       the 3D map, from the depth camera
     └── px4_adapter/        the only node that talks to PX4
 ```
 
@@ -75,6 +76,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `control.launch.py` | The PX4 adapter |
 | `slam.launch.py` | `slam_toolbox`, the scan filter and the scan matcher |
 | `height.launch.py` | The height tracker |
+| `voxels.launch.py` | The voxel mapper, for the 3D map |
 | `planning.launch.py` | The safety map, the route planner and the route follower |
 | `exploration.launch.py` | The explorer, which waits for `/explore` |
 | `frames.launch.py` | The fixed transforms |
@@ -260,6 +262,45 @@ zero is not exactly the floor. The drone hovered 1.12 to 1.27 m up, for a target
 The maths is in `drone_height/track.py`, and settings are in `drone_bringup/config/height.yaml`.
 A real rangefinder is noisier. It must also be connected so that ROS gets its readings, not only
 the flight controller.
+
+## 3D map
+
+`voxel_mapper` builds a map of 5 cm cubes, called voxels, from the depth camera. **Nothing uses it
+for flying yet.** In RViz it is the `3D map` display, coloured by height.
+
+```
+/camera/depth_image and map -> camera_optical_link ─► voxel_mapper ─► /voxels ─► RViz
+```
+
+Each voxel has a score: above 0 is solid, below 0 is free, and 0 is not known. Every image votes:
+
+- A pixel's 3D point falls inside the voxel: +3.
+- The camera sees past the voxel: -1.
+- The voxel is hidden or out of view: no vote.
+
+So one bad reading is outvoted, and a chair that is moved away disappears.
+
+- It uses 5 images per second, up to 4 m away, and only while flying.
+- The grid grows by itself, also upwards. The whole test house takes about 13 MB.
+- `/voxels` holds only the solid voxels. Free and unknown ones stay inside the node for now.
+- Height 0 on the map is `base_link` when parked, so the floor is at about -0.2 m. The drone's
+  height uses the same zero, so the two agree.
+- The camera only sees forwards. After exploring, about a quarter of the walls, furniture and
+  floor is still unknown, because the explorer picks its goals for the lidar.
+- Glass will show as free, because the camera sees through it.
+- If SLAM moves the map, voxels that are already drawn stay where they were.
+
+Compared with the true house, after lining the two up:
+
+| | GPS off (2 flights) | GPS on (2 flights) |
+|---|---|---|
+| Typical error of a solid voxel | 1.5 cm | 2 cm |
+| 95% within | 4 cm | 5 cm |
+| Worst | 6 cm | 25 cm |
+
+It takes about 16 ms per image, and under half a processor core on the desktop. It is untried on a
+Pi 5. The maths is in `drone_voxels/voxels.py`, and settings are in
+`drone_bringup/config/voxels.yaml`.
 
 ## Planning
 

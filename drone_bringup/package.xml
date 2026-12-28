@@ -13,6 +13,7 @@
   <exec_depend>drone_height</exec_depend>
   <exec_depend>drone_planning</exec_depend>
   <exec_depend>drone_slam</exec_depend>
+  <exec_depend>drone_voxels</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>px4_adapter</exec_depend>

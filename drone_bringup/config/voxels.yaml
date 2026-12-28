@@ -1,0 +1,9 @@
+# Settings for drone_voxels.
+voxel_mapper:
+  ros__parameters:
+    voxel_size: 0.05     # m, the side of a cube. Half the size means 8 times the memory
+    nearest: 0.25        # m, closer readings are not used
+    farthest: 4.0        # m, things further away are not drawn. Real cameras are poor far away
+    pixel_step: 2        # use every 2nd pixel
+    rate: 5.0            # images per second
+    publish_every: 1.0   # s between messages for RViz
