@@ -1,0 +1,107 @@
+# Journal
+
+What went wrong, why, and what fixed it. Newest first. The README covers how to use the drone.
+All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
+shows the exact change.
+
+## 2026-12-28: Turning moved the drone and doubled the walls (`fe1b5f1`)
+
+**Seen:** the drone shook sideways when turning, and struggled to hold its place over the
+table. A doorway I had just flown through was blocked on the safety map, so A* found no route.
+
+**Cause:** the simulated optical flow camera averages the movement of whatever floor detail it
+sees. When that detail is uneven, turning looks like sliding. PX4 corrected a slide that was not
+happening. The table's plain top and edges made it worse, and upset the height too. As the
+position jumped, SLAM drew the same walls several times, and the extra ones blocked the doorway.
+
+**Fix:** PX4 trusts optical flow much less (`EKF2_OF_N_MIN` 0.15 to 1.0, `EKF2_OF_N_MAX` 0.5 to
+2.0). GPS is off by default, so PX4 uses SLAM's position instead of SLAM only watching.
+
+**Result**, on the same route with turns in every room:
+
+| | Old settings, GPS on | New settings, GPS on | New default, GPS off |
+|---|---|---|---|
+| Most it moved, turning over the table | 0.88 m | 0.36 m | 0.19 m |
+| Most it moved, turning elsewhere | 0.65 m | 0.28 m | 0.25 m |
+| Walls on the map off by up to | 30 cm | 3 cm | 3 cm |
+| Route to the table room | none | found | found |
+
+**Tried and dropped:** switching optical flow off. PX4 then has no position before SLAM starts,
+so it cannot take off.
+
+**Still open:** it moves about 20 cm in a fast turn. If SLAM stops in mid-air, one turn moves it
+0.65 m. The real sensor will need its own numbers.
+
+**Learned:** the route planner looked broken, but the fault was three steps earlier: flow
+camera, position, map, route. Check what goes into a module before blaming the module.
+
+## 2026-12-28: RViz was empty before takeoff (`fd33b6a`)
+
+**Seen:** RViz showed nothing but "Global Status: Error".
+
+**Cause:** SLAM creates the `map` frame, and it only starts once the drone is in the air.
+
+**Fix:** `scan_filter` publishes a `map` frame until SLAM takes over.
+
+## 2026-12-26: PX4 drifted without GPS (`fb20eb5`)
+
+**Seen:** the position was typically 12 cm wrong, and up to 33 cm, on a loop of the house.
+
+**Cause:** optical flow only measures speed. Small errors add up, and nothing corrects them.
+
+**Fix:** `scan_matcher` finds the drone on SLAM's map ten times a second, and PX4 uses that. The
+adapter also holds position when no key is pressed.
+
+**Result:** typically 2 cm wrong, and up to 7 cm, on the same loop.
+
+**Learned:** speed sensors always drift. Something has to recognise fixed things, like walls.
+
+## 2026-12-26: Ghost walls, and SLAM ignoring most scans (`008b3ab`)
+
+**Seen:** walls on the map that do not exist, and about 800 of 1,058 scans skipped.
+
+**Causes:**
+- SLAM took its first scan on the ground, where the lidar sees different things.
+- The transforms were sent in the wrong order, so SLAM did not yet know where the drone was.
+
+**Fix:** `scan_filter` only passes on scans from above 0.8 m, and `base_footprint` is sent
+before `base_link`.
+
+**Tried and dropped:** a wider SLAM search did not help. Running SLAM more often broke the map.
+
+## 2026-12-26: Hit the top of a doorway without GPS (`5c31090`, `008b3ab`)
+
+**Seen:** the drone flew too high and crashed into doorway tops.
+
+**Causes:**
+- PX4 used the rangefinder for height. A table below it looks like a change in height.
+- PX4 barely trusted the barometer, and flew up to 0.4 m too high.
+
+**Fix:** the rangefinder is not used for height (`EKF2_RNG_A_HMAX` 0), the barometer is trusted
+more (`EKF2_BARO_NOISE` 3.5 to 0.5), and the flying height is 1.2 m.
+
+**Still open:** height can be 0.2 m off. The plan is to use the rangefinder again, but treat
+sudden jumps as furniture. This is needed before 3D mapping.
+
+## 2026-12-25: Could not take off again after a failed takeoff (`f391a0a`)
+
+**Seen:** PX4 refused to arm after a failed takeoff or a landing.
+
+**Cause:** PX4 goes back to its last mode when it disarms. That was offboard, which fails its
+checks once commands stop arriving.
+
+**Fix:** the adapter puts PX4 back in loiter mode, and reports why PX4 refused to arm.
+
+## Template
+
+```
+## Date: What happened (`commit`)
+
+**Seen:** what it looked like.
+**Cause:** why it happened.
+**Fix:** what changed.
+**Result:** numbers before and after.
+**Tried and dropped:** what did not work, and why.
+**Still open:** what is not solved.
+**Learned:** what to remember next time.
+```

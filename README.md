@@ -9,6 +9,8 @@ SLAM uses `slam_toolbox`. The planning and exploration algorithms are our own.
 publishes odometry, lidar scans and depth camera points. SLAM maps the house as it flies and
 corrects the drone's position. Without GPS, PX4 flies on that position. It is still flown by hand.
 
+Problems, causes and fixes are written up in the [journal](JOURNAL.md).
+
 ## Requirements
 
 - Ubuntu 22.04, ROS 2 Humble, Gazebo Harmonic
