@@ -28,7 +28,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 └── autonomous-drone/       this repo, one ROS package per job
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
-    ├── drone_planning/     plans safe routes on the map (so far: the safety map)
+    ├── drone_planning/     the safety map, and A* routes across it
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
     └── px4_adapter/        the only node that talks to PX4
 ```
@@ -68,7 +68,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for the clock and sensors |
 | `control.launch.py` | The PX4 adapter |
 | `slam.launch.py` | `slam_toolbox`, the scan filter and the scan matcher |
-| `planning.launch.py` | The safety map |
+| `planning.launch.py` | The safety map and the route planner |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
 
@@ -221,7 +221,10 @@ Restarting the launch starts a new map.
 
 ## Planning
 
-The planner is being built in steps: safety map (done), A*, then following the route.
+Built in steps: safety map (done), A* (done), then following the route. The drone does not fly
+the route by itself yet.
+
+### Safety map
 
 `safety_map` turns `/map` into `/safety_map`, which says where the drone can fly. The planner
 treats the drone as a point, so walls are grown by the drone's size to make up for it.
@@ -237,8 +240,27 @@ treats the drone as a point, so walls are grown by the drone's size to make up f
 - Beyond 0.9 m from a wall, more distance is no better.
 - Checked on two flights: no free square was within 0.42 m of a real wall, and all four rooms
   were joined. The doorways stay open up to a clearance of 0.50 m.
-- Settings are in `drone_bringup/config/planning.yaml`. The maths is in
-  `drone_planning/safety.py`.
+- The maths is in `drone_planning/safety.py`.
+
+### Routes
+
+Take off, press **2D Goal Pose** in RViz, then click the map and drag to set the direction.
+The route is drawn in green and published on `/path`.
+
+`planner` uses A* to find the cheapest route across the safety map, then replaces its small
+zigzags with straight lines. How A* works is explained in `drone_planning/astar.py`.
+
+- Unseen places are never crossed. A goal there is remembered, and gets a route once the drone
+  has seen enough.
+- The route is planned again with every new map, about once a second.
+- If there is no route, the terminal says why: not seen yet, too close to a wall, or no way
+  through.
+- `wall_penalty` sets how far out of its way it goes to avoid walls. 0 is the shortest route.
+
+Tested in the house: routes of 1 to 10 m took 10 to 80 ms, and passed doorways about 0.50 m
+from each side, out of 0.52 m.
+
+Settings for both are in `drone_bringup/config/planning.yaml`.
 
 ## Frames
 

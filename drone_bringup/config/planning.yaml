@@ -4,3 +4,9 @@ safety_map:
     drone_radius: 0.39   # m, from the centre to the tip of a propeller. The planned drone: 0.22
     margin: 0.05         # m, extra room. A 1.05 m doorway only just fits the x500, so keep it small
     comfort: 0.9         # m from a wall: no need to go further away than this
+
+planner:
+  ros__parameters:
+    wall_penalty: 4.0      # 0 takes the shortest route. Higher goes further round to avoid walls
+    escape_distance: 0.5   # m, how far into a blocked area the drone may be and still get out
+    arrived_distance: 0.2  # m, this close to the goal counts as there

@@ -39,6 +39,23 @@ Visualization Manager:
       Color Scheme: costmap
       Alpha: 0.4
       Draw Behind: true
+    - Class: rviz_default_plugins/Path
+      Name: Route
+      Enabled: true
+      Value: true
+      Topic:
+        Value: /path
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+      Line Style: Billboards
+      Line Width: 0.08
+      Color: 40; 220; 60
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0.05
     - Class: rviz_default_plugins/TF
       Name: TF
       Enabled: true
@@ -118,6 +135,9 @@ Visualization Manager:
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/Select
     - Class: rviz_default_plugins/Measure
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /goal_pose
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
