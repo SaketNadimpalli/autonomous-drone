@@ -27,17 +27,34 @@ class Edge:
     cost: float = math.inf  # of the route there, in squares
 
 
-def find_edges(grid, shortest):
-    """Return the edges of the seen area that are at least this many squares long."""
+def cut(squares, longest):
+    """
+    Cut a long edge into pieces, by halving it across its longer side until it is short enough.
+
+    One long edge can start right beside the drone and end two rooms away. Each piece gets its
+    own place to look from and its own route, so the near end is not judged by the far one.
+    """
+    if len(squares) <= longest:
+        return [squares]
+    side = np.ptp(squares, axis=0).argmax()
+    squares = squares[np.argsort(squares[:, side], kind='stable')]
+    half = len(squares) // 2
+    return cut(squares[:half], longest) + cut(squares[half:], longest)
+
+
+def find_edges(grid, shortest, longest):
+    """Return the edges of the seen area, in pieces. Lengths are in squares."""
     free = (grid >= 0) & (grid < WALL)
     beside_unseen = ndimage.binary_dilation(grid == UNSEEN)
     labels, count = ndimage.label(free & beside_unseen, TOUCHING)
     edges = []
     for part in range(1, count + 1):
         squares = np.argwhere(labels == part)
-        if len(squares) >= shortest:
-            gap = np.hypot(*(squares - squares.mean(axis=0)).T)
-            edges.append(Edge(squares, tuple(int(v) for v in squares[gap.argmin()])))
+        if len(squares) < shortest:
+            continue
+        for piece in cut(squares, longest):
+            gap = np.hypot(*(piece - piece.mean(axis=0)).T)
+            edges.append(Edge(piece, tuple(int(v) for v in piece[gap.argmin()])))
     return edges
 
 
@@ -65,18 +82,16 @@ def choose_view(grid, costs, edge, reach):
     return False
 
 
-def rank_edges(grid, price, start, shortest, reach, enough, near):
+def rank_edges(grid, price, start, shortest, longest, reach, near):
     """
     Return the edges the drone can get to, best first.
 
     The best edge shows a lot for a short flight: its length divided by the cost of the route.
-    Beyond "enough" squares, longer is no better. "near" is added to every route, or else a
-    tiny edge right beside the drone would always win.
+    "near" is added to every route, or else a tiny edge right beside the drone would always win.
     """
     costs = costs_from(price, start)
-    edges = [e for e in find_edges(grid, shortest) if choose_view(grid, costs, e, reach)]
-    return sorted(edges, key=lambda e: min(len(e.squares), enough) / (e.cost + near),
-                  reverse=True)
+    edges = [e for e in find_edges(grid, shortest, longest) if choose_view(grid, costs, e, reach)]
+    return sorted(edges, key=lambda e: len(e.squares) / (e.cost + near), reverse=True)
 
 
 def still_there(edge, edges, share=0.3):

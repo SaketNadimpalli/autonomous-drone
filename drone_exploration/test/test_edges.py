@@ -7,7 +7,7 @@ from drone_planning.safety import safety_map
 import numpy as np
 
 SQUARE = 0.05
-SETTINGS = {'shortest': 6, 'reach': 60, 'enough': 30, 'near': 40}
+SETTINGS = {'shortest': 6, 'longest': 30, 'reach': 60, 'near': 40}
 
 
 def house():
@@ -35,17 +35,27 @@ def look(truth, seen, place):
 
 
 def test_no_edges_when_everything_is_seen():
-    assert find_edges(house(), 6) == []
+    assert find_edges(house(), 6, 30) == []
 
 
 def test_finds_the_edge_and_ignores_small_gaps():
     grid = np.zeros((40, 40), np.int8)
     grid[:, 30:] = -1
     grid[5, 5] = -1
-    edges = find_edges(grid, 6)
+    edges = find_edges(grid, 6, 99)
     assert len(edges) == 1
     assert edges[0].middle[1] == 29
     assert len(edges[0].squares) == 40
+
+
+def test_the_near_end_of_a_long_edge_comes_first():
+    grid = np.zeros((200, 40), np.int8)
+    grid[:, 30:] = -1
+    price = square_prices(safety_map(grid, SQUARE, 0.44, 0.9), 4.0)
+    edges = rank_edges(grid, price, (15, 15), **SETTINGS)
+    assert max(len(e.squares) for e in edges) <= 30
+    assert sum(len(e.squares) for e in edges) == 200
+    assert edges[0].view[0] < 40            # not at the middle of the whole edge, row 100
 
 
 def test_cannot_see_through_walls():
@@ -56,10 +66,10 @@ def test_cannot_see_through_walls():
 def test_an_edge_that_was_looked_past_is_gone():
     grid = np.zeros((40, 40), np.int8)
     grid[:, 30:] = -1
-    old = find_edges(grid, 6)[0]
-    assert still_there(old, find_edges(grid, 6))
+    old = find_edges(grid, 6, 99)[0]
+    assert still_there(old, find_edges(grid, 6, 99))
     grid[:, 30:36] = 0
-    assert not still_there(old, find_edges(grid, 6))
+    assert not still_there(old, find_edges(grid, 6, 99))
 
 
 def test_explores_the_whole_house():

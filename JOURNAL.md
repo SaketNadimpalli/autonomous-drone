@@ -4,6 +4,32 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-28: It flew all the way round instead of through the doorway in front of it
+
+**Seen:** watching it explore, I saw it reach the third room and then fly back through the whole
+house to get to the last one, when there was a doorway right there.
+
+**Cause:** the edge of the seen area was one long line, from that doorway deep into the last room.
+The explorer looked at each edge from near its middle, and the only open route to there was the
+long way round (10.4 m). It never considered the near end, by the doorway.
+
+**Fix:** edges over 1.5 m are cut into pieces. Each has its own place to look from and its own cost.
+
+**Result:** it used the doorway in all four simulator flights since. On a quick test with a fake
+lidar in the same house, from 15 starting places:
+
+| | Before | After |
+|---|---|---|
+| Flight from the usual start | 21.5 m | 11.8 m |
+| Average flight | 17.2 m | 15.4 m |
+| Starts where the flight got more than 1 m longer | | 3 of 15 |
+
+**Still open:** the total time in the simulator did not clearly improve. Some flights spend 20 s or
+more at the end on a small shadow behind a cabinet.
+
+**Learned:** one number for a big thing (its middle) can hide the part that matters. A replay of
+the map at the moment it went wrong showed this at once.
+
 ## 2026-12-28: The explorer waited at a goal that had become unreachable (`330c0d4`)
 
 **Seen:** on one of the first explorations, the drone hovered for 10 s doing nothing.

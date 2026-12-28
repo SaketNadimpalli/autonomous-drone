@@ -41,7 +41,7 @@ class Explorer(Node):
     def __init__(self):
         super().__init__('explorer')
         self.shortest = self.declare_parameter('shortest_edge', 0.3).value
-        self.enough = self.declare_parameter('long_edge', 1.5).value
+        self.longest = self.declare_parameter('longest_edge', 1.5).value
         self.near = self.declare_parameter('near_cost', 2.0).value
         self.reach = self.declare_parameter('view_distance', 3.0).value
         self.wall_penalty = self.declare_parameter('wall_penalty', 4.0).value
@@ -133,7 +133,7 @@ class Explorer(Node):
             return                  # too close to something: the follower deals with that
         size = info.resolution
         edges = [e for e in rank_edges(seen, price, start, self.shortest / size,
-                                       self.reach / size, self.enough / size, self.near / size)
+                                       self.longest / size, self.reach / size, self.near / size)
                  if not self.gave_up_on(grid.middle(info, e.middle))]
         self.show([[grid.middle(info, s) for s in e.squares] for e in edges])
 
@@ -180,7 +180,7 @@ class Explorer(Node):
         self.exploring = False
         self.show([])
         area = ((seen >= 0) & (seen < WALL)).sum() * size**2
-        left = len(find_edges(seen, self.shortest / size))
+        left = len(find_edges(seen, self.shortest / size, self.longest / size))
         self.get_logger().info(
             f'Finished: {area:.0f} m2 of floor seen in {self.now() - self.began:.0f} s'
             + (f', but {left} edges were out of reach' if left else '') + '. Flying back.')

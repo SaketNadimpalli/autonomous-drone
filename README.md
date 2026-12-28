@@ -320,7 +320,8 @@ difference. Each new map:
 1. It finds the **edges**: lines of free floor next to unseen places. RViz shows them in yellow,
    and the best one in orange.
 2. It works out what flying to each edge would really cost, with the same costs as the planner.
-3. It goes to the best one: a long edge for a short flight. It looks past an edge from the
+3. It goes to the best one: a long edge for a short flight. Edges over 1.5 m are cut into pieces,
+   so a doorway close by is not judged by the far end of the same edge. It looks past an edge from the
    closest place with a clear view.
 4. It keeps that goal until the edge has been seen, so it does not keep changing its mind.
    If it gets nowhere for 10 s, it gives up on that edge.
@@ -329,11 +330,11 @@ How it chooses is explained in `drone_exploration/edges.py`. Settings are in
 `drone_bringup/config/exploration.yaml`. Raise `shortest_edge` to skip small corners behind
 furniture and finish sooner.
 
-Tested in the house with seven explorations, four with GPS off and three with it on:
+Tested in the house with four explorations, three with GPS off and one with it on:
 
-- All seven saw the whole floor at the lidar's height, about 73 m2.
-- The five that were given time to finish took 31 to 73 s, plus 13 to 22 s to fly back.
-- The drone never came closer than 0.43 m to a wall. Walls on the maps were within 6 cm.
+- All four saw the whole floor at the lidar's height, about 73 m2, in 39 to 75 s.
+- The drone never came closer than 0.40 m to a wall (the propellers reach 0.39 m). Walls on the
+  maps were within 5 cm.
 
 **Limits:** it always takes the best edge right now and does not plan a whole tour, so it sometimes
 flies back through rooms. "Seen" means seen at the lidar's height, not under tables.
