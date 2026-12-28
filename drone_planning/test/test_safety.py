@@ -1,5 +1,5 @@
 """Check the safety map on small made-up maps."""
-from drone_planning.safety import BLOCKED, safety_map, UNKNOWN
+from drone_planning.safety import BLOCKED, extra_walls, level_with, safety_map, UNKNOWN
 import numpy as np
 from scipy.ndimage import label
 
@@ -51,3 +51,29 @@ def test_stays_away_from_unseen_places_but_ignores_specks():
     assert cost[40, 100] == UNKNOWN
     assert cost[40, 85] == BLOCKED      # 0.25 m from the unseen part
     assert cost[40, 30] == 0
+
+
+def test_only_cubes_level_with_the_drone_count():
+    # Flying at 1.2 m with 0.34 m needed below and 0.25 m above.
+    heights = [0.5, 0.8, 0.9, 1.2, 1.4, 1.5]
+    cubes = np.array([(i, 0.0, z) for i, z in enumerate(heights)])
+    assert level_with(cubes, 1.2, 0.34, 0.25)[:, 0].tolist() == [2, 3, 4]
+    assert level_with(cubes, 0.8, 0.34, 0.25)[:, 0].tolist() == [0, 1, 2]
+
+
+def test_keeps_away_from_something_only_the_camera_sees():
+    grid = two_rooms()
+    extra = extra_walls(grid, np.array([(40, 30), (500, 2), (-1, 3)]))      # two are off the map
+    assert extra.sum() == 1
+    cost = safety_map(grid, SQUARE, 0.44, 0.9, extra=extra)
+    assert cost[40, 30] == cost[40, 38] == BLOCKED
+    assert cost[40, 39] < BLOCKED
+
+
+def test_blurry_doorposts_do_not_close_a_doorway():
+    grid = two_rooms(21)
+    blurry = extra_walls(grid, np.array([(30, 60), (50, 60), (20, 59), (20, 61)]))
+    assert not blurry.any()
+    # Something standing in the doorway does close it.
+    post = extra_walls(grid, np.array([(40, 60)]))
+    assert not rooms_connected(safety_map(grid, SQUARE, 0.44, 0.9, extra=post))

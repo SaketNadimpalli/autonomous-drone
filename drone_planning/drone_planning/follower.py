@@ -4,6 +4,7 @@ Fly the drone along the planned route. The maths is in follow.py.
 In:   path (nav_msgs/Path) and goal_pose (geometry_msgs/PoseStamped)
       safety_map (nav_msgs/OccupancyGrid), to keep to free squares and slow down near walls
       scan (sensor_msgs/LaserScan), to stop for things that are not on the map
+      obstacles (sensor_msgs/PointCloud2), to stop for things that the lidar cannot see
       odom (nav_msgs/Odometry), how fast the drone is really moving, and which way
       flying (std_msgs/Bool), True while the drone takes velocity commands
       cmd_vel (geometry_msgs/Twist), what a person sends. Any message here drops the route
@@ -24,14 +25,14 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.time import Time
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, PointCloud2
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from drone_planning import grid
 from drone_planning.astar import line_price, square_prices
 from drone_planning.follow import (choose_carrot, progress, ramp, room_ahead, route_length,
-                                   safe_speed, turn_towards)
+                                   safe_speed, seen_from, turn_towards)
 
 DT = 0.05               # s between commands, 20 Hz
 TOO_OLD = 0.5           # s, an older position or lidar scan is not used
@@ -67,6 +68,8 @@ class Follower(Node):
         self.final = False          # True on the last bit, after the planner has finished
         self.map = None             # its info, squares and prices
         self.scan = None            # (time, points seen from the drone)
+        self.obstacles = np.zeros((0, 2))   # solid places that the lidar misses, on the map
+        self.near = np.zeros((0, 2))        # those and the scan, seen from the drone
         self.moving = (0.0, 0.0)    # real speed, and its direction seen from the drone
         self.flying = False
         self.velocity = (0.0, 0.0)  # last one asked for, on the map
@@ -81,6 +84,7 @@ class Follower(Node):
         self.create_subscription(PoseStamped, 'goal_pose', self.on_goal, 10)
         self.create_subscription(OccupancyGrid, 'safety_map', self.on_map, kept)
         self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
+        self.create_subscription(PointCloud2, 'obstacles', self.on_obstacles, kept)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.create_subscription(Bool, 'flying', self.on_flying, kept)
         self.create_subscription(Twist, 'cmd_vel', self.on_person, 10)
@@ -118,6 +122,9 @@ class Follower(Node):
         seen = np.isfinite(distance) & (distance > msg.range_min) & (distance < msg.range_max)
         points = np.c_[distance * np.cos(angle), distance * np.sin(angle)][seen]
         self.scan = (Time.from_msg(msg.header.stamp).nanoseconds * 1e-9, points)
+
+    def on_obstacles(self, msg):
+        self.obstacles = grid.cloud_points(msg)[:, :2]
 
     def on_odom(self, msg):
         v = msg.twist.twist.linear
@@ -177,6 +184,7 @@ class Follower(Node):
         place = (found.transform.translation.x, found.transform.translation.y)
         q = found.transform.rotation
         heading = 2 * math.atan2(q.z, q.w)
+        self.near = np.r_[self.scan[1], seen_from(self.obstacles, place, heading)]
 
         target = self.goal[:2]
         to_go = math.dist(place, target)
@@ -235,7 +243,7 @@ class Follower(Node):
 
     def room(self, direction):
         """Return the free distance in a direction seen from the drone, less the gap to leave."""
-        return room_ahead(self.scan[1], direction, self.radius) - self.stop_gap
+        return room_ahead(self.near, direction, self.radius) - self.stop_gap
 
     def speed_for(self, room):
         return safe_speed(room, self.acceleration, self.delay)

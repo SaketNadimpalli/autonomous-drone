@@ -129,6 +129,8 @@ Its transform is published for you. PX4's own models can still be flown, but wit
 ### The house
 
 Four rooms in a loop with furniture and no ceiling. The drone starts facing a doorway.
+One bookcase is only 1.35 m tall: at the usual height the lidar looks over it, but the drone's feet
+would hit it.
 
 The doorways are 1.05 m wide. The x500 is about 63 cm wide, so that leaves 21 cm on each side,
 the same as the planned 38 cm drone will have in an 80 cm doorway. Hitting a wall can still
@@ -265,11 +267,11 @@ the flight controller.
 
 ## 3D map
 
-`voxel_mapper` builds a map of 5 cm cubes, called voxels, from the depth camera. **Nothing uses it
-for flying yet.** In RViz it is the `3D map` display, coloured by height.
+`voxel_mapper` builds a map of 5 cm cubes, called voxels, from the depth camera. The safety
+map uses it to avoid things that the lidar misses. In RViz it is the `3D map` display, coloured by height.
 
 ```
-/camera/depth_image and map -> camera_optical_link ─► voxel_mapper ─► /voxels ─► RViz
+/camera/depth_image and map -> camera_optical_link ─► voxel_mapper ─► /voxels ─► safety_map and RViz
 ```
 
 Each voxel has a score: above 0 is solid, below 0 is free, and 0 is not known. Every image votes:
@@ -306,8 +308,8 @@ Pi 5. The maths is in `drone_voxels/voxels.py`, and settings are in
 
 ```
 /map ─► safety_map ─► /safety_map ─► planner ─► /path ─► follower ─► /cmd_vel_auto ─► px4_adapter
-                                        ▲                   ▲
-                                   /goal_pose             /scan
+            ▲                           ▲                   ▲
+         /voxels                   /goal_pose       /scan and /obstacles
 ```
 
 ### Safety map
@@ -327,6 +329,24 @@ treats the drone as a point, so walls are grown by the drone's size to make up f
 - Checked on two flights: no free square was within 0.42 m of a real wall, and all four rooms
   were joined. The doorways stay open up to a clearance of 0.50 m.
 - The maths is in `drone_planning/safety.py`.
+
+The lidar only sees one flat slice, 0.35 m above the feet. So **solid cubes from the 3D map count
+as walls too**, if they are level with any part of the drone: from 0.34 m below its middle to
+0.25 m above, which includes 0.1 m of extra room.
+
+- It uses the height the drone is at now. Flying higher can open a way over a bookcase, or close
+  a doorway whose top is then in the way.
+- What the 3D map adds is published on `/obstacles`, orange in RViz. The follower also stops for it.
+- Cubes touching a lidar wall are left out. They are the same wall, seen less sharply, and would
+  narrow the doorways.
+- Unknown cubes do not block. The drone turns to face the way it flies, so the camera sees what is
+  ahead first. It does not see what is beside, behind or straight above.
+- Without the 3D map (`voxels:=false`) it only avoids what the lidar sees.
+
+Tested with the low bookcase, which the lidar misses. Without the 3D map the drone flew into it. With
+it, the drone's centre stayed 0.49 m or more away, with GPS on and off. It also went round a lamp
+hanging just above the lidar's view, flew over the bookcase at 1.9 m, and refused a doorway that was
+too low for it.
 
 ### Routes
 
@@ -364,8 +384,7 @@ key in the keyboard terminal.** That drops the route until you set a new goal.
 
 The maths is in `drone_planning/follow.py`.
 
-**Limits:** the lidar only sees its own height, so the drone does not stop for anything lower,
-such as a table or a chair. If there is still no way on after looking around, it holds until you
+**Limits:** the drone only avoids things the lidar misses once the camera has seen them. If there is still no way on after looking around, it holds until you
 set another goal or the map changes.
 
 Tested in the house: a tour of all four rooms, with GPS on and off, never came closer than 0.44 m

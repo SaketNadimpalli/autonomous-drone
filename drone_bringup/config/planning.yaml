@@ -4,6 +4,9 @@ safety_map:
     drone_radius: 0.39   # m, from the centre to the tip of a propeller. The planned drone: 0.22
     margin: 0.05         # m, extra room. A 1.05 m doorway only just fits the x500, so keep it small
     comfort: 0.9         # m from a wall: no need to go further away than this
+    drone_below: 0.24    # m, from the middle of the drone down to its feet
+    drone_above: 0.15    # m, from the middle of the drone up to the top of the lidar
+    height_margin: 0.1   # m, extra room above and below
 
 planner:
   ros__parameters:

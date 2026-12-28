@@ -2,7 +2,7 @@
 import math
 
 from drone_planning.follow import (choose_carrot, point_at, progress, ramp, room_ahead,
-                                   route_length, safe_speed, turn_towards)
+                                   route_length, safe_speed, seen_from, turn_towards)
 import pytest
 
 CORNER = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)]
@@ -62,3 +62,10 @@ def test_flies_round_a_corner_close_to_the_route():
         furthest = max(furthest, math.dist(place, point_at(CORNER, progress(CORNER, place))))
     assert math.dist(place, CORNER[-1]) < 0.1
     assert furthest < 0.25
+
+
+def test_places_on_the_map_seen_from_the_drone():
+    # The drone is at (1, 1) and looks along the map's y, so the map's x is to its right.
+    seen = seen_from([(1.0, 3.0), (2.0, 1.0)], (1.0, 1.0), math.pi / 2)
+    assert seen.ravel().tolist() == pytest.approx([2.0, 0.0, 0.0, -1.0])
+    assert seen_from([], (0.0, 0.0), 0.0).shape == (0, 2)

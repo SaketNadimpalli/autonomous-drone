@@ -4,6 +4,32 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-29: It flew into a low bookcase
+
+**Seen:** a test with a new 1.35 m bookcase. The planned route went straight through it, and the drone
+got stuck against it.
+
+**Cause:** routes only used the lidar, which sees one flat slice 1.55 m above the floor. The drone's
+feet are at 1.2 m.
+
+**Fix:** solid cubes from the 3D map that are level with any part of the drone now count as walls
+too, in the safety map and when the follower decides to stop.
+
+**Result:** it flies round the bookcase, 0.49 m or more from its centre. It also avoids a hanging lamp,
+and flies over the bookcase when it is high enough.
+
+**Went wrong on the way:** the 3D map draws walls slightly thicker than the lidar does. Those extra
+squares could close a doorway, so cubes touching a lidar wall are ignored. Over 74 maps, no
+room was cut off.
+
+**Still open:**
+- The explorer sometimes waits 10 s at the narrow slot behind the wardrobe, and then gives up on it. The
+  slot is right at its size limit. This also happened without the 3D map.
+- SLAM draws only one floor plan. After flying high, it may hold the tops of doorways as walls.
+
+**Learned:** test the thing that should go wrong first. Without the crash, I would not know that the
+test means anything.
+
 ## 2026-12-28: The 3D map kept six processor cores busy (`9c1cad0`)
 
 **Seen:** the first version of the voxel mapper worked, but used over 6 processor cores for 5 small

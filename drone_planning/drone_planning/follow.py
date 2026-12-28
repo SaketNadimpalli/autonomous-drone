@@ -79,6 +79,13 @@ def room_ahead(points, direction, radius):
     return float(np.min(forward[hit] - np.sqrt(radius**2 - sideways[hit]**2)))
 
 
+def seen_from(points, place, heading):
+    """Turn points on the map into points seen from the drone: x forward, y left."""
+    c, s = math.cos(heading), math.sin(heading)
+    x, y = (np.asarray(points, float).reshape(-1, 2) - place).T
+    return np.stack([c * x + s * y, c * y - s * x], axis=1)
+
+
 def safe_speed(distance, braking, delay):
     """
     Return the fastest speed from which the drone can still stop within a distance.

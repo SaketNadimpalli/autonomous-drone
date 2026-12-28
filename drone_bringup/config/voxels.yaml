@@ -6,4 +6,4 @@ voxel_mapper:
     farthest: 4.0        # m, things further away are not drawn. Real cameras are poor far away
     pixel_step: 2        # use every 2nd pixel
     rate: 5.0            # images per second
-    publish_every: 1.0   # s between messages for RViz
+    publish_every: 0.5   # s between messages for RViz and the safety map
