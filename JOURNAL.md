@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-28: It flew all the way round instead of through the doorway in front of it
+## 2026-12-28: It flew all the way round instead of through the doorway in front of it (`7a9d1e6`)
 
 **Seen:** watching it explore, I saw it reach the third room and then fly back through the whole
 house to get to the last one, when there was a doorway right there.
