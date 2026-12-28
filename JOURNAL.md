@@ -4,6 +4,41 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-28: The drone flew into a pillar that was not on the map
+
+**Seen:** while testing the new route follower, I put a pillar in the drone's way. It hit it, even
+with a lidar check meant to stop it.
+
+**Causes:**
+- The drone takes longer to slow down than I allowed for.
+- The check only looked where the drone *wanted* to go. When the route bent around the pillar,
+  that way was clear, but the drone was still sliding forwards.
+
+**Fix:** it brakes earlier (`delay` 1.2 s), and also checks the way it is *really* moving.
+
+**Result:** the propellers stayed at least 15 cm from the pillar in every test since, including one
+where it appeared while the drone flew at 0.6 m/s.
+
+**Tried and dropped:** only allowing for a 0.5 s delay. It still hit the pillar.
+
+**Learned:** a drone slides. Check where it is going, not only where it has been told to go.
+
+## 2026-12-28: The drone waited for ever at a doorway
+
+**Seen:** in 1 of about 25 test flights it stopped before a doorway it could see through, and never
+went on.
+
+**Cause:** the next room was missing from the map. SLAM only adds a scan after 0.2 m of movement or
+a turn of 0.2 rad, so the map never changed while the drone stood still.
+
+**Fix:** if it waits more than 2 s, it slowly turns once on the spot, so SLAM adds more scans.
+
+**Still open:** the bad case has not come back, so this fix is not proven on it. I do not know why
+the room was missing from the map that time.
+
+**Learned:** when everything waits for something else to change, nothing does. ROS also keeps
+its own logs in `~/.ros/log`, which is how I found this after losing mine.
+
 ## 2026-12-28: Turning moved the drone and doubled the walls (`fe1b5f1`)
 
 **Seen:** the drone shook sideways when turning, and struggled to hold its place over the

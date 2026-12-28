@@ -7,7 +7,8 @@ SLAM uses `slam_toolbox`. The planning and exploration algorithms are our own.
 
 **Status:** in simulation, the drone takes off, lands, follows velocity commands, and
 publishes odometry, lidar scans and depth camera points. SLAM maps the house as it flies and
-corrects the drone's position. Without GPS, PX4 flies on that position. It is still flown by hand.
+corrects the drone's position. Without GPS, PX4 flies on that position. Click a goal in RViz
+and it flies there by itself. It does not explore by itself yet.
 
 Problems, causes and fixes are written up in the [journal](JOURNAL.md).
 
@@ -30,7 +31,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 └── autonomous-drone/       this repo, one ROS package per job
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
-    ├── drone_planning/     the safety map, and A* routes across it
+    ├── drone_planning/     the safety map, A* routes across it, and following them
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
     └── px4_adapter/        the only node that talks to PX4
 ```
@@ -70,7 +71,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for the clock and sensors |
 | `control.launch.py` | The PX4 adapter |
 | `slam.launch.py` | `slam_toolbox`, the scan filter and the scan matcher |
-| `planning.launch.py` | The safety map and the route planner |
+| `planning.launch.py` | The safety map, the route planner and the route follower |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
 
@@ -228,8 +229,11 @@ Restarting the launch starts a new map.
 
 ## Planning
 
-Built in steps: safety map (done), A* (done), then following the route. The drone does not fly
-the route by itself yet.
+```
+/map ─► safety_map ─► /safety_map ─► planner ─► /path ─► follower ─► /cmd_vel_auto ─► px4_adapter
+                                        ▲                   ▲
+                                   /goal_pose             /scan
+```
 
 ### Safety map
 
@@ -252,7 +256,7 @@ treats the drone as a point, so walls are grown by the drone's size to make up f
 ### Routes
 
 Take off, press **2D Goal Pose** in RViz, then click the map and drag to set the direction.
-The route is drawn in green and published on `/path`.
+The route is drawn in green and published on `/path`, and **the drone sets off at once**.
 
 `planner` uses A* to find the cheapest route across the safety map, then replaces its small
 zigzags with straight lines. How A* works is explained in `drone_planning/astar.py`.
@@ -267,7 +271,32 @@ zigzags with straight lines. How A* works is explained in `drone_planning/astar.
 Tested in the house: routes of 1 to 10 m took 10 to 80 ms, and passed doorways about 0.50 m
 from each side, out of 0.52 m.
 
-Settings for both are in `drone_bringup/config/planning.yaml`.
+### Following the route
+
+`follower` flies the route and turns to the direction you dragged. **To take over, press any
+key in the keyboard terminal.** That drops the route until you set a new goal.
+
+- It aims at a point up to 0.6 m ahead on the route, but only one it can fly straight to. That
+  rounds off corners without cutting through walls.
+- It flies at 0.6 m/s in open space, and slows to 0.25 m/s next to walls and in doorways.
+- It checks the live lidar as well as the map, both the way it wants to go and the way it is
+  really moving. So it stops for things that are not on the map.
+- It stops and holds if there is no route, if its position or the lidar is more than 0.5 s old,
+  or if something is in the way. The terminal says which, and it carries on when that clears.
+- If it waits more than 2 s for a route or for the way to clear, it slowly turns once on the
+  spot. SLAM only adds to the map when the drone moves or turns, so this can reveal a way on.
+- It ignores goals set before takeoff.
+
+The maths is in `drone_planning/follow.py`.
+
+**Limits:** the lidar only sees its own height, so the drone does not stop for anything lower,
+such as a table or a chair. If there is still no way on after looking around, it holds until you
+set another goal or the map changes.
+
+Tested in the house: a tour of all four rooms, with GPS on and off, never came closer than 0.44 m
+to a wall (the propellers reach 0.39 m). It flew around a new pillar without touching it.
+
+Settings for all three are in `drone_bringup/config/planning.yaml`.
 
 ## Frames
 
@@ -293,7 +322,9 @@ Turns simple ROS commands into PX4 offboard control, and PX4's estimate into odo
 
 | Name | Type | Purpose |
 |---|---|---|
-| `/cmd_vel` | `geometry_msgs/Twist` | Body-frame velocity: x forward, y left, z up |
+| `/cmd_vel` | `geometry_msgs/Twist` | Body-frame velocity: x forward, y left, z up. From a person |
+| `/cmd_vel_auto` | `geometry_msgs/Twist` | The same from our own nodes. Ignored while `/cmd_vel` is in use |
+| `/flying` | `std_msgs/Bool` | Published: true while it follows velocity commands |
 | `/slam_pose` | `geometry_msgs/PoseStamped` | Position from SLAM, passed on to PX4 |
 | `/takeoff` | `std_srvs/Trigger` | Arm and climb to `takeoff_height` |
 | `/land` | `std_srvs/Trigger` | Land at the current position |

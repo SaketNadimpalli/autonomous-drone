@@ -17,7 +17,7 @@ MODULES = {
     'sim': 'Gazebo, PX4 and the XRCE-DDS agent',
     'control': 'the PX4 adapter',
     'slam': 'slam_toolbox, which builds the map and corrects the position',
-    'planning': 'the safety map and the route planner',
+    'planning': 'the safety map, route planner and route follower',
     'frames': 'the fixed transforms',
     'rviz': 'RViz',
 }

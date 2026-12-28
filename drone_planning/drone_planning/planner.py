@@ -12,7 +12,6 @@ import time
 
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path
-import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -20,6 +19,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from drone_planning import grid
 from drone_planning.astar import find_route, nearest_free, square_prices, straighten
 
 BLOCKED = 100
@@ -89,39 +89,25 @@ class Planner(Node):
             return [], 'arrived'
 
         info = self.map.info
-        cost = np.array(self.map.data, np.int8).reshape(info.height, info.width)
+        cost = grid.values(self.map)
         price = square_prices(cost, self.wall_penalty)
-        goal = self.square(target)
+        goal = grid.square(info, target)
         if goal is None or cost[goal] == UNKNOWN:
             return [], 'the drone has not seen the goal yet.'
         if cost[goal] == BLOCKED:
             return [], 'the goal is too close to a wall or to an unseen place.'
         # Close to a wall the drone sits in a blocked square. Leave by the nearest free one.
-        near = ((drone[1] - info.origin.position.y) / info.resolution - 0.5,
-                (drone[0] - info.origin.position.x) / info.resolution - 0.5)
-        start = nearest_free(price, near, self.escape / info.resolution)
+        start = nearest_free(price, grid.exact_square(info, drone),
+                             self.escape / info.resolution)
         if start is None:
             return [], 'the drone is too far inside a blocked area.'
         squares = find_route(price, start, goal)
         if squares is None:
             return [], 'the goal cannot be reached through the places seen so far.'
-        middle = [self.place(square) for square in straighten(price, squares)]
+        middle = [grid.middle(info, square) for square in straighten(price, squares)]
         # Use the exact ends, not the middles of their squares.
         inside = math.dist(drone, middle[0]) < info.resolution
         return [drone, *middle[1 if inside else 0:-1], target], None
-
-    def square(self, place):
-        """Return the (row, column) of a place in metres, or None if it is off the map."""
-        info = self.map.info
-        c = math.floor((place[0] - info.origin.position.x) / info.resolution)
-        r = math.floor((place[1] - info.origin.position.y) / info.resolution)
-        return (r, c) if 0 <= r < info.height and 0 <= c < info.width else None
-
-    def place(self, square):
-        """Return the middle of a square in metres."""
-        info = self.map.info
-        return (info.origin.position.x + (square[1] + 0.5) * info.resolution,
-                info.origin.position.y + (square[0] + 0.5) * info.resolution)
 
     def publish(self, corners):
         path = Path()

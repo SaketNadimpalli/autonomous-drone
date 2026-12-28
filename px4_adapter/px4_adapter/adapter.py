@@ -1,12 +1,14 @@
 """
 PX4 adapter: the only node that knows about PX4.
 
-In:   cmd_vel (geometry_msgs/Twist), body frame: x forward, y left, z up
+In:   cmd_vel (geometry_msgs/Twist), body frame: x forward, y left, z up. From a person
+      cmd_vel_auto (geometry_msgs/Twist): the same, from our own nodes. cmd_vel goes first
       takeoff, land (std_srvs/Trigger)
       slam_pose (geometry_msgs/PoseStamped): where SLAM says the drone is. PX4 gets it as an
       outside position, and uses it if EKF2_EV_CTRL is set
 Out:  odom (nav_msgs/Odometry) and the odom -> base_link transform
       odom -> base_footprint transform: the same, but flat on the floor
+      flying (std_msgs/Bool): True while it follows velocity commands
       PX4 offboard setpoints and vehicle commands (PX4 uses NED: north, east, down)
 """
 import math
@@ -21,6 +23,7 @@ from px4_msgs.msg import (FailsafeFlags, OffboardControlMode, TrajectorySetpoint
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
+from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
@@ -90,6 +93,8 @@ class Px4Adapter(Node):
         self.acks = {}            # latest PX4 answer to each command, by command id
         self.cmd = Twist()
         self.cmd_time = -1e9
+        self.auto_cmd = Twist()
+        self.auto_time = -1e9
         self.engaged = False      # True once PX4 is armed and in offboard mode
         self.state_start = 0.0
         self.last_request = 0.0
@@ -127,7 +132,11 @@ class Px4Adapter(Node):
         self.create_subscription(PoseStamped, 'slam_pose', self.on_slam_pose, 10)
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
         self.tf = TransformBroadcaster(self)
+        self.flying_pub = self.create_publisher(Bool, 'flying', QoSProfile(
+            depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.flying_pub.publish(Bool(data=False))
         self.create_subscription(Twist, 'cmd_vel', self.on_cmd, 10)
+        self.create_subscription(Twist, 'cmd_vel_auto', self.on_auto_cmd, 10)
         self.create_service(Trigger, 'takeoff', self.on_takeoff)
         self.create_service(Trigger, 'land', self.on_land)
         self.create_timer(DT, self.loop)
@@ -232,6 +241,10 @@ class Px4Adapter(Node):
         self.cmd = msg
         self.cmd_time = self.now()
 
+    def on_auto_cmd(self, msg):
+        self.auto_cmd = msg
+        self.auto_time = self.now()
+
     def on_takeoff(self, _request, response):
         if self.pos is None or self.status is None:
             return self.reply(response, False, 'No data from PX4. Is the agent running?')
@@ -319,8 +332,14 @@ class Px4Adapter(Node):
     def do_flying(self):
         if self.lost_control():
             return
-        # No recent command means hover, never "keep doing the last thing".
-        cmd = self.cmd if self.now() - self.cmd_time < self.cmd_timeout else Twist()
+        # A person always goes before our own nodes. No recent command means hover, never
+        # "keep doing the last thing".
+        if self.now() - self.cmd_time < self.cmd_timeout:
+            cmd = self.cmd
+        elif self.now() - self.auto_time < self.cmd_timeout:
+            cmd = self.auto_cmd
+        else:
+            cmd = Twist()
         forward, left = cmd.linear.x, cmd.linear.y
         speed = math.hypot(forward, left)
         if speed > self.max_speed:
@@ -390,6 +409,7 @@ class Px4Adapter(Node):
         self.get_logger().info(f'{self.state.name} -> {state.name}')
         self.state = state
         self.state_start = self.now()
+        self.flying_pub.publish(Bool(data=state == State.FLYING))
 
     def release_offboard(self):
         self.releasing = True

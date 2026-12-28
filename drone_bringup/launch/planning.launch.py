@@ -25,4 +25,11 @@ def generate_launch_description():
             parameters=[config, {'use_sim_time': LaunchConfiguration('use_sim_time')}],
             output='screen',
         ),
+        Node(
+            package='drone_planning',
+            executable='follower',
+            name='follower',
+            parameters=[config, {'use_sim_time': LaunchConfiguration('use_sim_time')}],
+            output='screen',
+        ),
     ])

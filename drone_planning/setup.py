@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'follower = drone_planning.follower:main',
             'planner = drone_planning.planner:main',
             'safety_map = drone_planning.safety_map:main'
         ],
