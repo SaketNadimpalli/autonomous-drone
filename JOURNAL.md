@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-29: It flew into a low bookcase
+## 2026-12-29: It flew into a low bookcase (`a764268`)
 
 **Seen:** a test with a new 1.35 m bookcase. The planned route went straight through it, and the drone
 got stuck against it.
