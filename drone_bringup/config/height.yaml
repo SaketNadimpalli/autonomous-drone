@@ -1,0 +1,6 @@
+# Settings for drone_height.
+height_tracker:
+  ros__parameters:
+    jump: 0.12     # m, a bigger sudden change below is furniture. Lower things count as floor
+    confirm: 3     # readings that must agree before it believes in a new surface
+    gain: 0.3      # how much of each reading to use. Less is smoother, for a noisy sensor

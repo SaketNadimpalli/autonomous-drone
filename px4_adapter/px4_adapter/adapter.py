@@ -6,6 +6,7 @@ In:   cmd_vel (geometry_msgs/Twist), body frame: x forward, y left, z up. From a
       takeoff, land (std_srvs/Trigger)
       slam_pose (geometry_msgs/PoseStamped): where SLAM says the drone is. PX4 gets it as an
       outside position, and uses it if EKF2_EV_CTRL is set
+      height (geometry_msgs/PointStamped): the drone's height in odom, sent along with it
 Out:  odom (nav_msgs/Odometry) and the odom -> base_link transform
       odom -> base_footprint transform: the same, but flat on the floor
       flying (std_msgs/Bool): True while it follows velocity commands
@@ -15,7 +16,7 @@ import math
 from enum import Enum
 
 import rclpy
-from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
+from geometry_msgs.msg import PointStamped, PoseStamped, TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from px4_msgs.msg import (FailsafeFlags, OffboardControlMode, TrajectorySetpoint,
                           VehicleCommand, VehicleCommandAck, VehicleLocalPosition,
@@ -37,6 +38,9 @@ WARMUP = 1.5            # s of streaming before PX4 accepts offboard mode
 ODOM_PERIOD = 0.02      # s, shortest gap between odometry messages
 TAKEOFF_TIMEOUT = 20.0  # s
 SLAM_TIMEOUT = 1.0      # s without a SLAM position before PX4 stops getting it
+HEIGHT_TIMEOUT = 0.3    # s without a height before PX4 is told not to rely on it
+SLAM_VARIANCE = 0.01    # m2, so 10 cm. PX4 does not go below EKF2_EVP_NOISE anyway
+NO_IDEA = 1e4           # m2, a height that PX4 should ignore
 SLOW = 0.2              # m/s, slow enough to pick a spot to hold
 RELEASE_TIMEOUT = 5.0   # s to keep trying to move PX4 out of offboard once disarmed
 
@@ -105,6 +109,7 @@ class Px4Adapter(Node):
         self.hold = None          # north and east of the spot to stay at, when not told to move
         self.hold_resets = None
         self.slam = SlamTrack(SLAM_TIMEOUT)
+        self.height = None        # (time, height in odom)
 
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -130,6 +135,7 @@ class Px4Adapter(Node):
         self.slam_pub = self.create_publisher(
             VehicleOdometry, '/fmu/in/vehicle_visual_odometry', qos)
         self.create_subscription(PoseStamped, 'slam_pose', self.on_slam_pose, 10)
+        self.create_subscription(PointStamped, 'height', self.on_height, 10)
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
         self.tf = TransformBroadcaster(self)
         self.flying_pub = self.create_publisher(Bool, 'flying', QoSProfile(
@@ -210,6 +216,9 @@ class Px4Adapter(Node):
         self.slam.add_fix(Time.from_msg(msg.header.stamp).nanoseconds * 1e-9,
                           p.x, p.y, yaw_of((q.w, q.x, q.y, q.z)))
 
+    def on_height(self, msg):
+        self.height = (Time.from_msg(msg.header.stamp).nanoseconds * 1e-9, msg.point.z)
+
     def send_slam_position(self, px4):
         """Give PX4 the drone's place on SLAM's map, at the time of PX4's own estimate."""
         place = self.slam.position()
@@ -220,12 +229,19 @@ class Px4Adapter(Node):
         msg.timestamp = self.stamp()
         msg.timestamp_sample = px4.timestamp_sample
         msg.pose_frame = VehicleOdometry.POSE_FRAME_NED
-        # PX4 needs a height to accept the message, but is not set to use it.
-        msg.position = [y, x, float(px4.position[2])]
+        # PX4 needs a height to accept the message. Without a recent one, send its own back and
+        # say it is worth nothing.
+        time = px4.timestamp_sample * 1e-6
+        if self.height is not None and time - self.height[0] < HEIGHT_TIMEOUT:
+            down, down_variance = -self.height[1], SLAM_VARIANCE
+        else:
+            down, down_variance = float(px4.position[2]), NO_IDEA
+        msg.position = [y, x, down]
+        msg.position_variance = [SLAM_VARIANCE, SLAM_VARIANCE, down_variance]
         msg.q = list(flat(swap_heading(yaw)))
         msg.velocity_frame = VehicleOdometry.VELOCITY_FRAME_UNKNOWN
-        for field in ('velocity', 'angular_velocity', 'position_variance',
-                      'orientation_variance', 'velocity_variance'):
+        for field in ('velocity', 'angular_velocity', 'orientation_variance',
+                      'velocity_variance'):
             setattr(msg, field, [NAN] * 3)
         self.slam_pub.publish(msg)
 

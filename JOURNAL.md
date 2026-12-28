@@ -4,6 +4,28 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-28: Height without GPS was up to 22 cm off
+
+**Seen:** without GPS the drone flew up to 22 cm lower than PX4 thought. That would smear a 3D map.
+
+**Cause:** only the barometer gave the height, and it drifts. The rangefinder is far better, but it
+measures to whatever is below. Using it directly once made the drone dive off a table's edge.
+
+**Fix:** a new package, `drone_height`, also remembers the level of the surface below. If the
+distance jumps but the drone did not move that fast, the surface changed, not the height.
+
+**Result:** on one flight the error now varies by about 1 cm, instead of 12 to 16 cm. It crossed the
+table several times, turned above it, landed on it, took off again and flew off its edge.
+
+**Went wrong on the way:** the drone first hovered 8 cm low. PX4's height rises by about 7 cm when
+the motors start, before the drone moves, and the tracker copied that. Now it follows PX4 only
+slowly on the ground.
+
+**Still open:** PX4's zero is up to 8 cm from the real floor. It is fixed for a whole flight, so the
+3D map can subtract it.
+
+**Learned:** when a reading jumps, ask what else could have changed. A second sensor settles it.
+
 ## 2026-12-28: It flew all the way round instead of through the doorway in front of it (`7a9d1e6`)
 
 **Seen:** watching it explore, I saw it reach the third room and then fly back through the whole

@@ -44,10 +44,11 @@ def choose_gps(context):
         SetEnvironmentVariable('PX4_PARAM_SYS_HAS_GPS', '1' if on else '0'),
         # Which parts of GPS to use: 7 is position, height and speed.
         SetEnvironmentVariable('PX4_PARAM_EKF2_GPS_CTRL', '7' if on else '0'),
-        # What height is measured against: 1 is GPS, 0 is the barometer.
-        SetEnvironmentVariable('PX4_PARAM_EKF2_HGT_REF', '1' if on else '0'),
-        # What to use from SLAM: 9 is position and heading. With GPS on, SLAM only watches.
-        SetEnvironmentVariable('PX4_PARAM_EKF2_EV_CTRL', '0' if on else '9'),
+        # What height is measured against: 1 is GPS, 3 is ours, from drone_height.
+        SetEnvironmentVariable('PX4_PARAM_EKF2_HGT_REF', '1' if on else '3'),
+        # What to use from us: 11 is position and heading from SLAM, and our height. With GPS
+        # on, they only watch.
+        SetEnvironmentVariable('PX4_PARAM_EKF2_EV_CTRL', '0' if on else '11'),
         # How far off the barometer may be, in m. PX4's 3.5 suits GPS flight, where it hardly
         # matters. Without GPS it holds the height, and 3.5 let the drone fly 0.4 m too high.
         SetEnvironmentVariable('PX4_PARAM_EKF2_BARO_NOISE', '3.5' if on else '0.5'),

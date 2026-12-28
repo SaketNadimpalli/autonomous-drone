@@ -32,6 +32,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
     ├── drone_exploration/  chooses where to fly next, to see the whole house
+    ├── drone_height/       the height, from the rangefinder
     ├── drone_planning/     the safety map, A* routes across it, and following them
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
     └── px4_adapter/        the only node that talks to PX4
@@ -73,6 +74,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for the clock and sensors |
 | `control.launch.py` | The PX4 adapter |
 | `slam.launch.py` | `slam_toolbox`, the scan filter and the scan matcher |
+| `height.launch.py` | The height tracker |
 | `planning.launch.py` | The safety map, the route planner and the route follower |
 | `exploration.launch.py` | The explorer, which waits for `/explore` |
 | `frames.launch.py` | The fixed transforms |
@@ -179,7 +181,7 @@ indoors. `EKF2_BARO_NOISE` drops from 3.5 to 0.5, so that PX4 trusts the baromet
 With 3.5 the drone flew up to 0.4 m too high and hit the top of a doorway. A real barometer
 drifts more than this one, so the real drone will need its own number.
 
-- PX4 also gets its position and heading from SLAM (`EKF2_EV_CTRL` 9), which stops the drift.
+- PX4 also gets its position and heading from SLAM (`EKF2_EV_CTRL` 11), which stops the drift.
   With GPS on, SLAM only watches.
 - Optical flow is only a backup (`EKF2_OF_N_MIN` 1.0, `EKF2_OF_N_MAX` 2.0). The simulated flow
   camera averages whatever floor detail it sees, so turning on the spot looks like sliding. With
@@ -188,7 +190,8 @@ drifts more than this one, so the real drone will need its own number.
 - If SLAM stops, PX4 carries on with optical flow and starts to drift. It held still for 20 s,
   but one turn moved it 0.65 m, so land. **Do not fly over the
   table then**: optical flow fails over its plain top, and the drone has hit walls that way.
-- Height comes from the barometer, and was up to 0.2 m off.
+- Height comes from our own `drone_height` (see Height). If that stops, PX4 carries on with the
+  barometer.
 - PX4's hold, mission and return modes need GPS. Offboard flight and landing do not.
 - After landing, wait about 10 s for the motors to switch off before taking off again.
 
@@ -223,12 +226,40 @@ PX4's own position error on a loop of the house, after lining its path up with t
 
 Every wall square in the maps from these SLAM flights was within 7.5 cm of something real.
 
-- SLAM corrects x, y and heading, not height.
+- SLAM corrects x, y and heading, not height. That is what `drone_height` is for.
 - The map is a slice at the lidar's height: low furniture, such as the table, is not in it.
 - In a long plain corridor nothing shows how far along it the drone is. `scan_matcher` then
   sends nothing, rather than guess.
 
 Restarting the launch starts a new map.
+
+## Height
+
+The rangefinder measures the distance down to whatever is below, and that may be a table. So
+`height_tracker` also remembers the level of the surface below:
+
+```
+height = level of the surface + distance down to it
+```
+
+```
+/range and /odom ─► height_tracker ─► /height ─► px4_adapter ─► PX4
+```
+
+- When the distance jumps by more than 0.12 m and PX4's vertical speed says the drone did not
+  move that much, the surface has changed, not the height. The terminal says, for example,
+  `Over something 0.75 m high.`
+- Back over the floor it uses the floor's known level, so errors do not add up.
+- Things lower than 0.12 m count as floor, so the drone rises or sinks with them a little.
+- It is only used without GPS, and once SLAM is running, because PX4 takes both in one message.
+
+Tested without GPS, over the table and exploring: on a flight, the height error varied by about
+1 cm. It was 12 to 16 cm with the barometer. The error itself is a fixed 1 to 8 cm, because PX4's
+zero is not exactly the floor. The drone hovered 1.12 to 1.27 m up, for a target of 1.2 m.
+
+The maths is in `drone_height/track.py`, and settings are in `drone_bringup/config/height.yaml`.
+A real rangefinder is noisier. It must also be connected so that ROS gets its readings, not only
+the flight controller.
 
 ## Planning
 
@@ -367,6 +398,7 @@ Turns simple ROS commands into PX4 offboard control, and PX4's estimate into odo
 | `/cmd_vel_auto` | `geometry_msgs/Twist` | The same from our own nodes. Ignored while `/cmd_vel` is in use |
 | `/flying` | `std_msgs/Bool` | Published: true while it follows velocity commands |
 | `/slam_pose` | `geometry_msgs/PoseStamped` | Position from SLAM, passed on to PX4 |
+| `/height` | `geometry_msgs/PointStamped` | Height from `drone_height`, passed on to PX4 |
 | `/takeoff` | `std_srvs/Trigger` | Arm and climb to `takeoff_height` |
 | `/land` | `std_srvs/Trigger` | Land at the current position |
 | `/odom` | `nav_msgs/Odometry` | Published at about 40 Hz, with the `odom -> base_link` and `base_footprint` transforms |
