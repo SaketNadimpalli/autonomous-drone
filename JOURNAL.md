@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-28: The drone flew into a pillar that was not on the map
+## 2026-12-28: The drone flew into a pillar that was not on the map (`98499ae`)
 
 **Seen:** while testing the new route follower, I put a pillar in the drone's way. It hit it, even
 with a lidar check meant to stop it.
@@ -23,7 +23,7 @@ where it appeared while the drone flew at 0.6 m/s.
 
 **Learned:** a drone slides. Check where it is going, not only where it has been told to go.
 
-## 2026-12-28: The drone waited for ever at a doorway
+## 2026-12-28: The drone waited for ever at a doorway (`98499ae`)
 
 **Seen:** in 1 of about 25 test flights it stopped before a doorway it could see through, and never
 went on.
@@ -126,6 +126,12 @@ sudden jumps as furniture. This is needed before 3D mapping.
 checks once commands stop arriving.
 
 **Fix:** the adapter puts PX4 back in loiter mode, and reports why PX4 refused to arm.
+
+## Ideas for later
+
+- **Turn more while moving.** The drone slows down to turn, and nearly stops for sharp corners. It
+  could keep its speed and turn on the way, which would make routes quicker. (Noticed flying
+  routes by clicking goals, 2026-12-28.)
 
 ## Template
 
