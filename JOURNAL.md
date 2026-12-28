@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-28: Height without GPS was up to 22 cm off
+## 2026-12-28: Height without GPS was up to 22 cm off (`07b7f2e`)
 
 **Seen:** without GPS the drone flew up to 22 cm lower than PX4 thought. That would smear a 3D map.
 
