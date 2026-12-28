@@ -28,6 +28,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 └── autonomous-drone/       this repo, one ROS package per job
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
+    ├── drone_planning/     plans safe routes on the map (so far: the safety map)
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
     └── px4_adapter/        the only node that talks to PX4
 ```
@@ -67,6 +68,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for the clock and sensors |
 | `control.launch.py` | The PX4 adapter |
 | `slam.launch.py` | `slam_toolbox`, the scan filter and the scan matcher |
+| `planning.launch.py` | The safety map |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
 
@@ -216,6 +218,27 @@ Every wall square in the maps from these SLAM flights was within 7.5 cm of somet
   sends nothing, rather than guess.
 
 Restarting the launch starts a new map.
+
+## Planning
+
+The planner is being built in steps: safety map (done), A*, then following the route.
+
+`safety_map` turns `/map` into `/safety_map`, which says where the drone can fly. The planner
+treats the drone as a point, so walls are grown by the drone's size to make up for it.
+
+| Value | Meaning | In RViz |
+|---|---|---|
+| -1 | Not seen yet | Dark green-grey |
+| 0 | Free, with plenty of room | Grey |
+| 1 to 90 | Free, but closer to a wall costs more | Blue to red |
+| 100 | Blocked: too close to a wall or to an unseen place | Pink |
+
+- The drone's centre stays 0.44 m from walls: 0.39 m to the tip of a propeller, plus 0.05 m.
+- Beyond 0.9 m from a wall, more distance is no better.
+- Checked on two flights: no free square was within 0.42 m of a real wall, and all four rooms
+  were joined. The doorways stay open up to a clearance of 0.50 m.
+- Settings are in `drone_bringup/config/planning.yaml`. The maths is in
+  `drone_planning/safety.py`.
 
 ## Frames
 

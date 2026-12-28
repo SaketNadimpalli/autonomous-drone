@@ -26,6 +26,19 @@ Visualization Manager:
       Color Scheme: map
       Alpha: 0.7
       Draw Behind: true
+    - Class: rviz_default_plugins/Map
+      Name: Safety map
+      Enabled: true
+      Value: true
+      Topic:
+        Value: /safety_map
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+      Color Scheme: costmap
+      Alpha: 0.4
+      Draw Behind: true
     - Class: rviz_default_plugins/TF
       Name: TF
       Enabled: true
