@@ -227,7 +227,7 @@ map ──► odom ─┬► base_link ─┬► lidar_link
               └► base_footprint
 ```
 
-- `map -> odom` is SLAM's correction. With `slam:=false` it is fixed at zero.
+- `map -> odom` is SLAM's correction, and zero until takeoff. With `slam:=false` it is fixed at zero.
 - `odom -> base_link` is PX4's position estimate. Without SLAM or GPS it drifts.
 - `base_footprint` is `base_link` without height or tilt, because SLAM works in 2D.
 - `base_link -> <sensor>_link` is read from the drone's model file.
