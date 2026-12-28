@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-28: The 3D map kept six processor cores busy
+## 2026-12-28: The 3D map kept six processor cores busy (`9c1cad0`)
 
 **Seen:** the first version of the voxel mapper worked, but used over 6 processor cores for 5 small
 images a second. A Pi 5 has 4.
