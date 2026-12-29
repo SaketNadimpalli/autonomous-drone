@@ -32,6 +32,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
     ├── drone_exploration/  chooses where to fly next, to see the whole house
+    ├── drone_msgs/         our own message types
     ├── drone_height/       the height, from the rangefinder
     ├── drone_planning/     the safety map, A* routes across it, and following them
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
@@ -204,19 +205,24 @@ drifts more than this one, so the real drone will need its own number.
 `slam_toolbox` builds the map from the lidar, and uses it to correct the drone's position.
 
 ```
-/scan ─► scan_filter ─► /scan_flying ─┬─► slam_toolbox ─► /map and map -> odom
-                                      │                     │
-                                      └─► scan_matcher ◄────┘
+/scan ─► scan_filter ─┬─► /scan_mapping ─► slam_toolbox ─► /map
+                      │                                      │
+                      └─► /scan_flying ─► scan_matcher ◄─────┘
                                                │
+                                               ├─► map -> odom
                                                └─► /slam_pose ─► px4_adapter ─► PX4
 ```
 
-- `scan_filter` (ours) passes scans on only above 0.8 m. The map starts at takeoff. SLAM keeps
+- `scan_filter` (ours) passes scans on only above 0.7 m. The map starts at takeoff. SLAM keeps
   its first scan for good, and one from the ground spoiled the map.
+- Scans from above 1.5 m only help to find the position. They see the tops of doorways, which would
+  be drawn as walls.
 - `slam_toolbox` builds the map. It uses a scan about every 0.2 m of movement. Using far more
   scans broke the map.
 - `scan_matcher` (ours) fits every third scan onto that map, so the position is updated 10
   times a second, even when hovering. The maths is explained in `drone_slam/matching.py`.
+- It also sends `map -> odom`. `slam_toolbox` would let that go out of date when it gets no scans.
+  If scans stop fitting the map for 1 s, it is not sent, and the drone stops and holds.
 - `px4_adapter` carries that position forward between matches and passes it to PX4.
 - Settings are in `drone_bringup/config/slam.yaml`.
 
@@ -271,7 +277,8 @@ the flight controller.
 map uses it to avoid things that the lidar misses. In RViz it is the `3D map` display, coloured by height.
 
 ```
-/camera/depth_image and map -> camera_optical_link ─► voxel_mapper ─► /voxels ─► safety_map and RViz
+/camera/depth_image and map -> camera_optical_link ─► voxel_mapper ─┬─► /voxel_grid ─► safety_map
+                                                                     └─► /voxels ─► RViz
 ```
 
 Each voxel has a score: above 0 is solid, below 0 is free, and 0 is not known. Every image votes:
@@ -284,7 +291,7 @@ So one bad reading is outvoted, and a chair that is moved away disappears.
 
 - It uses 5 images per second, up to 4 m away, and only while flying.
 - The grid grows by itself, also upwards. The whole test house takes about 13 MB.
-- `/voxels` holds only the solid voxels. Free and unknown ones stay inside the node for now.
+- `/voxel_grid` has every solid and free voxel, one bit each. `/voxels` has only the solid ones.
 - Height 0 on the map is `base_link` when parked, so the floor is at about -0.2 m. The drone's
   height uses the same zero, so the two agree.
 - The camera only sees forwards. After exploring, about a quarter of the walls, furniture and
@@ -307,14 +314,18 @@ Pi 5. The maths is in `drone_voxels/voxels.py`, and settings are in
 ## Planning
 
 ```
-/map ─► safety_map ─► /safety_map ─► planner ─► /path ─► follower ─► /cmd_vel_auto ─► px4_adapter
-            ▲                           ▲                   ▲
-         /voxels                   /goal_pose       /scan and /obstacles
+/map and /voxel_grid ─► safety_map ─► /safety_layers ─► planner ─► /path ─► follower
+                                                           ▲                 │  ▲
+                                                      /goal_pose             │  └─ /scan, /obstacles
+                                                                             ▼
+                                                                      /cmd_vel_auto ─► px4_adapter
 ```
 
 ### Safety map
 
-`safety_map` turns `/map` into `/safety_map`, which says where the drone can fly. The planner
+`safety_map` makes a map of where the drone can fly **for each height**: every 0.2 m from 0.8 to
+2.0 m, sent together as `/safety_layers`. The one for the usual height, 1.2 m, is also sent as
+`/safety_map`, for RViz and the explorer. The planner
 treats the drone as a point, so walls are grown by the drone's size to make up for it.
 
 | Value | Meaning | In RViz |
@@ -322,6 +333,7 @@ treats the drone as a point, so walls are grown by the drone's size to make up f
 | -1 | Not seen yet | Dark green-grey |
 | 0 | Free, with plenty of room | Grey |
 | 1 to 90 | Free, but closer to a wall costs more | Blue to red |
+| -2 | Hidden: the camera has not looked at this height yet. Only in `/safety_layers` | |
 | 100 | Blocked: too close to a wall or to an unseen place | Pink |
 
 - The drone's centre stays 0.44 m from walls: 0.39 m to the tip of a propeller, plus 0.05 m.
@@ -334,14 +346,17 @@ The lidar only sees one flat slice, 0.35 m above the feet. So **solid cubes from
 as walls too**, if they are level with any part of the drone: from 0.34 m below its middle to
 0.25 m above, which includes 0.1 m of extra room.
 
-- It uses the height the drone is at now. Flying higher can open a way over a bookcase, or close
-  a doorway whose top is then in the way.
-- What the 3D map adds is published on `/obstacles`, orange in RViz. The follower also stops for it.
+- What the lidar sees counts as a wall at every height. So the drone never flies over a wardrobe that
+  the lidar can see, even where it could.
+- At the usual height, and at the drone's own height, it may fly where the camera has not looked: the
+  lidar has seen all round. At other heights the camera must have seen that the space is free.
+- What the 3D map adds at the drone's own height is published on `/obstacles`, orange in RViz. The follower also stops for it.
 - Cubes touching a lidar wall are left out. They are the same wall, seen less sharply, and would
   narrow the doorways.
 - Unknown cubes do not block. The drone turns to face the way it flies, so the camera sees what is
   ahead first. It does not see what is beside, behind or straight above.
-- Without the 3D map (`voxels:=false`) it only avoids what the lidar sees.
+- Without the 3D map (`voxels:=false`) it only avoids what the lidar sees, and stays near the usual
+  height.
 
 Tested with the low bookcase, which the lidar misses. Without the 3D map the drone flew into it. With
 it, the drone's centre stayed 0.49 m or more away, with GPS on and off. It also went round a lamp
@@ -353,9 +368,16 @@ too low for it.
 Take off, press **2D Goal Pose** in RViz, then click the map and drag to set the direction.
 The route is drawn in green and published on `/path`, and **the drone sets off at once**.
 
-`planner` uses A* to find the cheapest route across the safety map, then replaces its small
-zigzags with straight lines. How A* works is explained in `drone_planning/astar.py`.
+`planner` uses A* to find the cheapest route through the stack of safety maps, going over or under
+things where that is cheaper. Then it replaces the small zigzags with straight lines. How A* works is explained in `drone_planning/astar.py`.
 
+- A goal clicked in RViz has no height, so it gets `click_height`. To click goals at 1.8 m instead:
+  `ros2 param set /planner click_height 1.8`
+- A metre up or down costs as much as 2 m along (`climb_price`).
+- If there is a way through places it has seen, it takes that. If not, it plans through hidden space
+  but flies only the part before it. From there it sees more, and plans again.
+- It can get stuck if the only way is right above or below, or too close to look at: the
+  camera needs about 1.5 m of distance. Fly back a little and it can go on.
 - Unseen places are never crossed. A goal there is remembered, and gets a route once the drone
   has seen enough.
 - The route is planned again with every new map, about once a second.
@@ -363,7 +385,11 @@ zigzags with straight lines. How A* works is explained in `drone_planning/astar.
   through.
 - `wall_penalty` sets how far out of its way it goes to avoid walls. 0 is the shortest route.
 
-Tested in the house: routes of 1 to 10 m took 10 to 80 ms, and passed doorways about 0.50 m
+Tested in 3D: a low wall right across a room (it flew over, at least 0.17 m below its feet), a hanging
+beam (it flew under, 0.25 m above the lidar), and goals at 1.0 and 1.8 m. Planning usually takes about
+30 ms, and up to 0.4 s, on the desktop.
+
+Tested in the house, on one flat map: routes of 1 to 10 m took 10 to 80 ms, and passed doorways about 0.50 m
 from each side, out of 0.52 m.
 
 ### Following the route
@@ -373,6 +399,8 @@ key in the keyboard terminal.** That drops the route until you set a new goal.
 
 - It aims at a point up to 0.6 m ahead on the route, but only one it can fly straight to. That
   rounds off corners without cutting through walls.
+- It climbs and sinks at up to 0.3 m/s, and slows down along the way to stay on a slanted line.
+- The lidar and `/obstacles` are flat. Straight up or down, only the safety maps protect it.
 - It flies at 0.6 m/s in open space, and slows to 0.25 m/s next to walls and in doorways.
 - It checks the live lidar as well as the map, both the way it wants to go and the way it is
   really moving. So it stops for things that are not on the map.
@@ -440,7 +468,7 @@ map ──► odom ─┬► base_link ─┬► lidar_link
               └► base_footprint
 ```
 
-- `map -> odom` is SLAM's correction, and zero until takeoff. With `slam:=false` it is fixed at zero.
+- `map -> odom` is the correction from `scan_matcher`, and zero until its first match. With `slam:=false` it is fixed at zero.
 - `odom -> base_link` is PX4's position estimate. Without SLAM or GPS it drifts.
 - `base_footprint` is `base_link` without height or tilt, because SLAM works in 2D.
 - `base_link -> <sensor>_link` is read from the drone's model file.

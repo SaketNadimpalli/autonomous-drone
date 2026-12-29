@@ -79,12 +79,13 @@ def test_explores_the_whole_house():
     for _ in range(40):
         look(truth, seen, place)
         price = square_prices(safety_map(seen, SQUARE, 0.44, 0.9), 4.0)
-        start = nearest_free(price, place, 10)
+        start = nearest_free(price[None], (0, *place), 10, rise=1)[1:]
         edges = rank_edges(seen, price, start, **SETTINGS)
         if not edges:
             break
         # Fly at most 0.5 m, then look again.
-        route = find_route(price, start, edges[0].view)[:11]
+        route = find_route(price[None], (0, *start), (0, *edges[0].view), rise=1)[:11]
+        route = [square[1:] for square in route]
         flown += sum(math.dist(a, b) for a, b in zip(route, route[1:])) * SQUARE
         assert len(route) > 1, 'stuck at an edge it cannot look past'
         place = route[-1]

@@ -127,10 +127,12 @@ class Explorer(Node):
         seen = grid.values(self.map)
         seen[(seen == UNSEEN) & (cost != UNSEEN)] = 0       # gaps between lidar beams
         price = square_prices(cost, self.wall_penalty)
-        start = nearest_free(price, grid.exact_square(info, place),
-                             self.escape / info.resolution)
+        # The explorer only looks at the usual height: a stack of one map.
+        start = nearest_free(price[None], (0, *grid.exact_square(info, place)),
+                             self.escape / info.resolution, rise=1)
         if start is None:
             return                  # too close to something: the follower deals with that
+        start = start[1:]
         size = info.resolution
         edges = [e for e in rank_edges(seen, price, start, self.shortest / size,
                                        self.longest / size, self.reach / size, self.near / size)

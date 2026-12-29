@@ -2,7 +2,8 @@
 import math
 
 from drone_planning.follow import (choose_carrot, point_at, progress, ramp, room_ahead,
-                                   route_length, safe_speed, seen_from, turn_towards)
+                                   route_length, safe_speed, seen_from, turn_towards,
+                                   velocity_towards)
 import pytest
 
 CORNER = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)]
@@ -69,3 +70,19 @@ def test_places_on_the_map_seen_from_the_drone():
     seen = seen_from([(1.0, 3.0), (2.0, 1.0)], (1.0, 1.0), math.pi / 2)
     assert seen.ravel().tolist() == pytest.approx([2.0, 0.0, 0.0, -1.0])
     assert seen_from([], (0.0, 0.0), 0.0).shape == (0, 2)
+
+
+def test_routes_can_climb():
+    route = [(0.0, 0.0, 1.2), (3.0, 0.0, 1.2), (3.0, 0.0, 2.2)]
+    assert route_length(route) == 4.0
+    assert point_at(route, 3.5) == pytest.approx((3.0, 0.0, 1.7))
+    assert progress(route, (3.1, 0.0, 1.9)) == pytest.approx(3.7)
+
+
+def test_a_steep_way_is_flown_slower_but_still_straight():
+    level = velocity_towards((0, 0, 1), (3, 4, 1), 0.5, 0.3)
+    assert level == pytest.approx((0.3, 0.4, 0.0))
+    steep = velocity_towards((0, 0, 1), (1, 0, 2), 0.6, 0.3)
+    assert steep == pytest.approx((0.3, 0.0, 0.3))
+    assert velocity_towards((0, 0, 2), (0, 0, 1), 0.6, 0.3) == pytest.approx((0, 0, -0.3))
+    assert velocity_towards((0, 0, 1), (0, 0, 1), 0.6, 0.3) == (0.0, 0.0, 0.0)

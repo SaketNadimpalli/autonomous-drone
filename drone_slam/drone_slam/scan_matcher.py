@@ -1,28 +1,33 @@
 """
 Find the drone on SLAM's map about ten times a second.
 
-In:   scan_flying (sensor_msgs/LaserScan), map (nav_msgs/OccupancyGrid), odom, and the
-      map -> odom transform
+In:   scan_flying (sensor_msgs/LaserScan), map (nav_msgs/OccupancyGrid) and odom
 Out:  slam_pose (geometry_msgs/PoseStamped): x, y and heading on the map, no height
+      the map -> odom transform: how far PX4's position is off
 
-slam_toolbox builds the map, but only gives a position now and then. PX4 needs one all the
-time, so this fits each scan onto that map. The maths is in matching.py.
+slam_toolbox builds the map, but only gives a position now and then, and none at all while the
+drone is too high to map. PX4 needs one all the time, so this fits each scan onto that map. The
+maths is in matching.py.
+
+map -> odom starts at zero, because SLAM starts its map where PX4 says the drone is. If the scans
+stop fitting the map, it is no longer sent. Then everything that flies the drone stops too.
 """
 from collections import deque
 import math
 
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
-from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
-from tf2_ros import Buffer, TransformException, TransformListener
+from tf2_ros import TransformBroadcaster
 
 from drone_slam.matching import match, WallDistance
+
+TOO_OLD = 1.0       # s without a match before the position counts as lost
 
 
 def seconds(stamp):
@@ -56,8 +61,8 @@ class ScanMatcher(Node):
         self.odom = deque(maxlen=50)    # time and pose: just over a second
         self.last = None                # time, pose on the map and odometry of the last match
         self.last_try = -1e9
-        self.tf = Buffer()
-        self.listener = TransformListener(self.tf, self)
+        self.correction = np.zeros(3)   # map -> odom: x, y and heading
+        self.tf = TransformBroadcaster(self)
         self.pub = self.create_publisher(PoseStamped, 'slam_pose', 10)
         self.create_subscription(OccupancyGrid, 'map', self.on_map, QoSProfile(
             depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -72,18 +77,25 @@ class ScanMatcher(Node):
 
     def on_odom(self, msg):
         p = msg.pose.pose
-        self.odom.append((seconds(msg.header.stamp),
-                          np.array([p.position.x, p.position.y, yaw_of(p.orientation)])))
+        time = seconds(msg.header.stamp)
+        self.odom.append((time, np.array([p.position.x, p.position.y, yaw_of(p.orientation)])))
+        if self.last is None or time - self.last[0] < TOO_OLD:
+            self.send_correction(msg.header.stamp)
+
+    def send_correction(self, stamp):
+        x, y, yaw = self.correction
+        tf = TransformStamped(child_frame_id='odom')
+        tf.header.stamp = stamp
+        tf.header.frame_id = 'map'
+        tf.transform.translation.x, tf.transform.translation.y = float(x), float(y)
+        tf.transform.rotation.z, tf.transform.rotation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+        self.tf.sendTransform(tf)
 
     def guess(self, time, odom):
-        """Start from the last match plus the odometry since. Without one, ask SLAM."""
-        if self.last is not None and 0.0 < time - self.last[0] < 1.0:
+        """Start from the last match plus the odometry since, or else from PX4's position."""
+        if self.last is not None and 0.0 < time - self.last[0] < TOO_OLD:
             return combine(self.last[1], combine(reverse(self.last[2]), odom))
-        try:
-            tf = self.tf.lookup_transform('map', 'odom', Time()).transform
-        except TransformException:
-            return None
-        return combine((tf.translation.x, tf.translation.y, yaw_of(tf.rotation)), odom)
+        return combine(self.correction, odom)
 
     def on_scan(self, msg):
         time = seconds(msg.header.stamp)
@@ -92,8 +104,6 @@ class ScanMatcher(Node):
         self.last_try = time
         odom = min(self.odom, key=lambda entry: abs(entry[0] - time))[1]
         guess = self.guess(time, odom)
-        if guess is None:
-            return
         # The lidar sits right above the drone's centre, so no offset is needed.
         r = np.array(msg.ranges[::self.use_every])
         angle = msg.angle_min + np.arange(len(r)) * msg.angle_increment * self.use_every
@@ -105,6 +115,7 @@ class ScanMatcher(Node):
                                    throttle_duration_sec=2.0)
             return
         self.last = (time, pose, odom)
+        self.correction = combine(pose, reverse(odom))
         out = PoseStamped()
         out.header.stamp = msg.header.stamp
         out.header.frame_id = 'map'

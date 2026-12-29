@@ -1,6 +1,8 @@
 scan_filter:
   ros__parameters:
-    min_height: 0.8    # m, SLAM gets no scans below this
+    min_height: 0.7           # m, scans are not used at all below this
+    max_mapping_height: 1.5   # m, higher scans only help to find the position. They see the tops
+                              # of doorways, which would be drawn as walls
 
 scan_matcher:
   ros__parameters:
@@ -17,7 +19,11 @@ slam_toolbox:
     map_frame: map
     odom_frame: odom
     base_frame: base_footprint    # flat: SLAM works in 2D and must not see tilt or height
-    scan_topic: /scan_flying      # from scan_filter: only scans taken at flying height
+    scan_topic: /scan_mapping     # from scan_filter: only scans taken near the usual height
+
+    # Our scan_matcher sends map -> odom instead. slam_toolbox would let it go out of date whenever
+    # the drone is too high to map.
+    transform_publish_period: 0.0
 
     # The map
     resolution: 0.05              # m per square

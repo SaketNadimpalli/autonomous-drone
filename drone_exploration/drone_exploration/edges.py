@@ -89,7 +89,7 @@ def rank_edges(grid, price, start, shortest, longest, reach, near):
     The best edge shows a lot for a short flight: its length divided by the cost of the route.
     "near" is added to every route, or else a tiny edge right beside the drone would always win.
     """
-    costs = costs_from(price, start)
+    costs = costs_from(price[None], (0, *start), rise=1)[0]     # a stack of one map
     edges = [e for e in find_edges(grid, shortest, longest) if choose_view(grid, costs, e, reach)]
     return sorted(edges, key=lambda e: len(e.squares) / (e.cost + near), reverse=True)
 

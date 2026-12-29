@@ -4,6 +4,40 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-29: Flying in 3D: over, under and stuck
+
+**Goal:** let A* choose the height too. The safety map became a stack of maps, one every 0.2 m of
+height, and A* can move between them.
+
+**Seen first:** with a low wall right across the room, there was "no route", although the way over
+was clear.
+
+**Cause:** the wall hides the space behind it from the camera, so there was no proven way down.
+
+**Fix:** plan through unseen space at a high price, but fly only the part that has been seen. From the
+top the drone sees behind the wall, and the next route goes all the way.
+
+**Seen next:** above 1.5 m the drone stopped, because its position was out of date.
+
+**Cause:** high scans no longer went to SLAM, so that it would not draw the tops of doorways as walls.
+But slam_toolbox only sends `map -> odom` while it gets scans.
+
+**Fix:** our scan_matcher sends it instead. It finds the position at every height.
+
+**Seen last:** asked to go straight up, the drone was stuck. The cheapest route went straight into
+unseen space, so there was no first part to fly.
+
+**Fix:** if there is any route through seen space, take that, even if it is longer.
+
+**Result:** it flies over a low wall and under a beam, and to goals at a chosen height, with GPS on
+and off. The 3D map and exploring are as good as before.
+
+**Still open:** if the only way is one the camera cannot see from where it is, the drone does not know
+to step back and look. That belongs to exploring in 3D.
+
+**Learned:** "not seen" is not the same as "blocked". Mixing them up makes a drone either reckless or
+stuck.
+
 ## 2026-12-29: It flew into a low bookcase (`a764268`)
 
 **Seen:** a test with a new 1.35 m bookcase. The planned route went straight through it, and the drone

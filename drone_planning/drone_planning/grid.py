@@ -1,4 +1,8 @@
-"""Read map and point messages, and change between metres and (row, column) squares."""
+"""
+Read map and point messages, and change between metres and squares.
+
+A square is (row, column) on a flat map, and (layer, row, column) on a stack of them.
+"""
 import numpy as np
 from sensor_msgs.msg import PointCloud2, PointField
 
@@ -31,6 +35,32 @@ def middle(info, square):
     """Return the middle of a square in metres."""
     return (info.origin.position.x + (square[1] + 0.5) * info.resolution,
             info.origin.position.y + (square[0] + 0.5) * info.resolution)
+
+
+class Layers:
+    """A stack of safety maps, one for each flying height, from a SafetyLayers message."""
+
+    def __init__(self, msg):
+        self.info = msg.info
+        self.lowest, self.spacing = msg.lowest, msg.spacing
+        self.cost = np.array(msg.data, np.int8).reshape(
+            msg.layers, msg.info.height, msg.info.width)
+        # How many squares high one layer is.
+        self.rise = msg.spacing / msg.info.resolution
+
+    def exact_square(self, place):
+        """Return where an (x, y, z) place is. Whole numbers are the middles of squares."""
+        return ((place[2] - self.lowest) / self.spacing, *exact_square(self.info, place))
+
+    def square(self, place):
+        """Return the (layer, row, column) a place is in, or None if it is outside."""
+        found = tuple(round(v) for v in self.exact_square(place))
+        inside = all(0 <= v < n for v, n in zip(found, self.cost.shape))
+        return found if inside else None
+
+    def middle(self, square):
+        """Return the middle of a square in metres."""
+        return (*middle(self.info, square[1:]), self.lowest + square[0] * self.spacing)
 
 
 def cloud_points(msg):

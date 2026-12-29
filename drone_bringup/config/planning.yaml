@@ -7,10 +7,17 @@ safety_map:
     drone_below: 0.24    # m, from the middle of the drone down to its feet
     drone_above: 0.15    # m, from the middle of the drone up to the top of the lidar
     height_margin: 0.1   # m, extra room above and below
+    usual_height: 1.2    # m, where the lidar map is made. The same as the takeoff height
+    lowest: 0.8          # m, routes stay between these two heights
+    highest: 2.0         # m. The test house has no ceiling, so this keeps the drone inside
+    layer_spacing: 0.2   # m between the heights a route can choose from
 
 planner:
   ros__parameters:
     wall_penalty: 4.0      # 0 takes the shortest route. Higher goes further round to avoid walls
+    climb_price: 2.0       # a metre up or down counts as this many metres along
+    hidden_price: 5.0      # of flying where the camera has not looked. 1 is open space
+    click_height: 1.2      # m, for goals without a height, such as those clicked in RViz
     escape_distance: 0.5   # m, how far into a blocked area the drone may be and still get out
     arrived_distance: 0.2  # m, this close to the goal counts as there
 
@@ -18,6 +25,7 @@ follower:
   ros__parameters:
     speed: 0.6             # m/s in open space
     slow_speed: 0.25       # m/s next to a wall, such as in a doorway
+    climb_speed: 0.3       # m/s, up or down
     acceleration: 0.5      # m/s2, also used to work out how early to brake
     turn_rate: 0.6         # rad/s. Turning faster moves the drone sideways more
     look_ahead: 0.6        # m along the route to aim for. Less keeps closer to the line

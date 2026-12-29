@@ -4,12 +4,13 @@ Build a 3D map from the depth camera. The maths is in voxels.py.
 In:   camera/depth_image (sensor_msgs/Image) and camera/camera_info (sensor_msgs/CameraInfo)
       flying (std_msgs/Bool). It only maps in flight, as the height is reset during takeoff
       the map -> camera_optical_link transform, for where each image was taken
-Out:  voxels (sensor_msgs/PointCloud2), the middle of every solid voxel, in the map frame
-
-It only watches: nothing it sends changes how the drone flies.
+Out:  voxel_grid (drone_msgs/VoxelGrid), every solid and free voxel, for planning
+      voxels (sensor_msgs/PointCloud2), the middle of every solid voxel, for RViz
 """
+from array import array
 from collections import deque
 
+from drone_msgs.msg import VoxelGrid as VoxelGridMsg
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -50,6 +51,7 @@ class VoxelMapper(Node):
         self.listener = TransformListener(self.tf, self)
         kept = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = self.create_publisher(PointCloud2, 'voxels', kept)
+        self.grid_pub = self.create_publisher(VoxelGridMsg, 'voxel_grid', kept)
         # Reliable, not best effort: images are big, and best effort loses some of them.
         self.create_subscription(Image, 'camera/depth_image', self.on_image, 10)
         self.create_subscription(CameraInfo, 'camera/camera_info', self.on_info, 10)
@@ -105,6 +107,7 @@ class VoxelMapper(Node):
         if not self.changed:
             return
         self.changed = False
+        self.publish_grid()
         points = self.grid.solid()
         msg = PointCloud2()
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -116,6 +119,20 @@ class VoxelMapper(Node):
         msg.is_dense = True
         msg.data = points.tobytes()
         self.pub.publish(msg)
+
+    def publish_grid(self):
+        grid = self.grid
+        msg = VoxelGridMsg()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'map'
+        corner = grid.first * grid.size
+        msg.corner.x, msg.corner.y, msg.corner.z = (float(v) for v in corner)
+        msg.size = grid.size
+        msg.shape = [int(n) for n in grid.score.shape]
+        # An array is copied in one go. A list would be checked number by number.
+        msg.solid = array('B', np.packbits(grid.score > 0).tobytes())
+        msg.free = array('B', np.packbits(grid.score < 0).tobytes())
+        self.grid_pub.publish(msg)
 
 
 def main():

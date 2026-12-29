@@ -1,14 +1,15 @@
 """
 Fly the drone along the planned route. The maths is in follow.py.
 
-In:   path (nav_msgs/Path) and goal_pose (geometry_msgs/PoseStamped)
-      safety_map (nav_msgs/OccupancyGrid), to keep to free squares and slow down near walls
+In:   path (nav_msgs/Path), with heights, and goal (geometry_msgs/PoseStamped), both from the
+      planner
+      safety_layers (drone_msgs/SafetyLayers), to keep to free squares and slow down near walls
       scan (sensor_msgs/LaserScan), to stop for things that are not on the map
       obstacles (sensor_msgs/PointCloud2), to stop for things that the lidar cannot see
       odom (nav_msgs/Odometry), how fast the drone is really moving, and which way
       flying (std_msgs/Bool), True while the drone takes velocity commands
       cmd_vel (geometry_msgs/Twist), what a person sends. Any message here drops the route
-      the map -> base_footprint transform
+      the map -> base_link transform
 Out:  cmd_vel_auto (geometry_msgs/Twist), body frame. px4_adapter puts cmd_vel before it
 
 It sets off when a goal is clicked. If anything it needs goes missing, it stops and holds. If
@@ -17,8 +18,9 @@ or turns, so a drone that stands still would never see that the way is clear.
 """
 import math
 
+from drone_msgs.msg import SafetyLayers
 from geometry_msgs.msg import PoseStamped, Twist
-from nav_msgs.msg import OccupancyGrid, Odometry, Path
+from nav_msgs.msg import Odometry, Path
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -32,7 +34,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from drone_planning import grid
 from drone_planning.astar import line_price, square_prices
 from drone_planning.follow import (choose_carrot, progress, ramp, room_ahead, route_length,
-                                   safe_speed, seen_from, turn_towards)
+                                   safe_speed, seen_from, turn_towards, velocity_towards)
 
 DT = 0.05               # s between commands, 20 Hz
 TOO_OLD = 0.5           # s, an older position or lidar scan is not used
@@ -47,6 +49,7 @@ NEW_GOAL = 0.3          # s to wait for the route to a new goal, before stopping
 PATIENCE = 2.0          # s to wait before looking around
 LOOK_RATE = 0.3         # rad/s, slow, because turning can move the drone sideways
 COSTLIEST = 90          # the highest value of a free square on the safety map
+STEEP = 0.1             # m along, less than this counts as straight up or down
 
 
 class Follower(Node):
@@ -55,6 +58,7 @@ class Follower(Node):
         super().__init__('follower')
         self.speed = self.declare_parameter('speed', 0.6).value
         self.slow_speed = self.declare_parameter('slow_speed', 0.25).value
+        self.climb_speed = self.declare_parameter('climb_speed', 0.3).value
         self.acceleration = self.declare_parameter('acceleration', 0.5).value
         self.turn_rate = self.declare_parameter('turn_rate', 0.6).value
         self.look_ahead = self.declare_parameter('look_ahead', 0.6).value
@@ -62,17 +66,19 @@ class Follower(Node):
         self.stop_gap = self.declare_parameter('stop_gap', 0.15).value
         self.delay = self.declare_parameter('delay', 1.2).value
 
-        self.goal = None            # (x, y, heading), while flying to it
+        self.goal = None            # (x, y, z, heading), while flying to it
+        self.goal_stamp = None
         self.goal_time = 0.0
-        self.route = []
+        self.path = None            # the last one from the planner
         self.final = False          # True on the last bit, after the planner has finished
-        self.map = None             # its info, squares and prices
+        self.map = None             # the safety layers
+        self.price = None           # of each square, to see which lines are clear
         self.scan = None            # (time, points seen from the drone)
         self.obstacles = np.zeros((0, 2))   # solid places that the lidar misses, on the map
         self.near = np.zeros((0, 2))        # those and the scan, seen from the drone
         self.moving = (0.0, 0.0)    # real speed, and its direction seen from the drone
         self.flying = False
-        self.velocity = (0.0, 0.0)  # last one asked for, on the map
+        self.velocity = (0.0, 0.0, 0.0)     # last one asked for, on the map
         self.reason = None          # why it is waiting, so it is only said once
         self.waited = 0.0           # s spent waiting for the same thing
 
@@ -81,8 +87,8 @@ class Follower(Node):
         kept = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = self.create_publisher(Twist, 'cmd_vel_auto', 10)
         self.create_subscription(Path, 'path', self.on_path, kept)
-        self.create_subscription(PoseStamped, 'goal_pose', self.on_goal, 10)
-        self.create_subscription(OccupancyGrid, 'safety_map', self.on_map, kept)
+        self.create_subscription(PoseStamped, 'goal', self.on_goal, 10)
+        self.create_subscription(SafetyLayers, 'safety_layers', self.on_map, kept)
         self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(PointCloud2, 'obstacles', self.on_obstacles, kept)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
@@ -92,29 +98,31 @@ class Follower(Node):
 
     # ---------- inputs ----------
     def on_goal(self, msg):
-        if msg.header.frame_id != 'map':
-            return                  # the planner reports this
         if not self.flying:
             self.get_logger().warn('Not flying. Take off, then set the goal again.')
             return
         q = msg.pose.orientation
         heading = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-        self.goal = (msg.pose.position.x, msg.pose.position.y, heading)
+        p = msg.pose.position
+        self.goal = (p.x, p.y, p.z, heading)
+        self.goal_stamp = msg.header.stamp
         self.goal_time = self.get_clock().now().nanoseconds * 1e-9
-        self.route = []             # the old route is for the old goal
         self.final = False
         self.reason = None
 
     def on_path(self, msg):
-        route = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
-        # A route to an earlier goal may still arrive just after a new goal was set.
-        if self.goal is None or (route and math.dist(route[-1], self.goal[:2]) > 0.01):
-            return
-        self.route = route
+        self.path = msg
+
+    def route(self):
+        """Return the route to this goal. One to an earlier goal may still have arrived last."""
+        if self.path is None or self.path.header.stamp != self.goal_stamp:
+            return []
+        places = [pose.pose.position for pose in self.path.poses]
+        return [(p.x, p.y, p.z) for p in places]
 
     def on_map(self, msg):
-        cost = grid.values(msg)
-        self.map = (msg.info, cost, square_prices(cost, 0.0))
+        self.map = grid.Layers(msg)
+        self.price = square_prices(self.map.cost, 0.0)
 
     def on_scan(self, msg):
         distance = np.array(msg.ranges)
@@ -150,7 +158,7 @@ class Follower(Node):
             return
         reason = self.follow()
         if reason:
-            self.velocity = (0.0, 0.0)
+            self.velocity = (0.0, 0.0, 0.0)
             if reason != self.reason:
                 self.waited = 0.0
                 self.get_logger().warn(f'Waiting: {reason}')
@@ -172,7 +180,7 @@ class Follower(Node):
         """Send one command. Return why not, if it is not safe to move."""
         now = self.get_clock().now().nanoseconds * 1e-9
         try:
-            found = self.tf.lookup_transform('map', 'base_footprint', Time())
+            found = self.tf.lookup_transform('map', 'base_link', Time())
         except TransformException:
             return 'the drone is not on the map.'
         if now - Time.from_msg(found.header.stamp).nanoseconds * 1e-9 > TOO_OLD:
@@ -181,17 +189,18 @@ class Follower(Node):
             return 'there are no lidar scans.'
         if self.map is None:
             return 'there is no safety map.'
-        place = (found.transform.translation.x, found.transform.translation.y)
-        q = found.transform.rotation
-        heading = 2 * math.atan2(q.z, q.w)
-        self.near = np.r_[self.scan[1], seen_from(self.obstacles, place, heading)]
+        t, q = found.transform.translation, found.transform.rotation
+        place = (t.x, t.y, t.z)
+        heading = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        self.near = np.r_[self.scan[1], seen_from(self.obstacles, place[:2], heading)]
 
-        target = self.goal[:2]
+        route = self.route()
+        target = self.goal[:3]
         to_go = math.dist(place, target)
         if to_go < FINAL and self.is_clear(place, target):
             self.final = True
         if self.final:
-            face = self.goal[2]
+            face = self.goal[3]
             if to_go < CLOSE_ENOUGH and abs(math.remainder(face - heading, 2 * math.pi)) < FACING:
                 self.get_logger().info('Arrived.')
                 self.stop()
@@ -199,13 +208,15 @@ class Follower(Node):
                 return None
             if to_go < CLOSE_ENOUGH / 2:
                 target = place      # near enough: only turn
-        elif len(self.route) < 2:
+        elif len(route) < 2:
             # Give the planner a moment, instead of stopping at every new goal.
             return None if now - self.goal_time < NEW_GOAL else NO_ROUTE
         else:
-            target = choose_carrot(self.route, place, self.look_ahead, self.is_clear)
-            to_go = route_length(self.route) - progress(self.route, place)
-            face = math.atan2(target[1] - place[1], target[0] - place[0])
+            target = choose_carrot(route, place, self.look_ahead, self.is_clear)
+            to_go = route_length(route) - progress(route, place)
+            # Going straight up or down, there is no way to face: keep the heading.
+            face = (math.atan2(target[1] - place[1], target[0] - place[0])
+                    if math.dist(place[:2], target[:2]) > STEEP else heading)
 
         # The drone keeps sliding for a moment after it is told to turn off. So check the way
         # it is really moving, not only the way it should go.
@@ -213,30 +224,33 @@ class Follower(Node):
         if sliding > SLIDING and sliding > self.speed_for(self.room(way)) + SLIDING:
             return IN_THE_WAY
 
-        speed = 0.0
+        wanted = (0.0, 0.0, 0.0)
         if target != place:
+            # The lidar and the obstacles are flat, so they say nothing about straight up or down.
+            # There the safety layers have to be enough.
             direction = math.atan2(target[1] - place[1], target[0] - place[0])
-            room = self.room(direction - heading)
+            level = math.dist(place[:2], target[:2]) > STEEP
+            room = self.room(direction - heading) if level else math.inf
             if room <= (GO_AGAIN if self.reason == IN_THE_WAY else 0.0):
                 return IN_THE_WAY
             speed = min(self.speed_here(place, target), 0.8 * to_go + 0.03,
                         self.speed_for(room))
-            if not self.final:
+            if level and not self.final:
                 # Turn first, then go: fully sideways or backwards means no forward speed.
                 speed *= max(0.0, math.cos(face - heading))
-        wanted = ((speed * math.cos(direction), speed * math.sin(direction))
-                  if speed else (0.0, 0.0))
+            wanted = velocity_towards(place, target, speed, self.climb_speed)
         # Speed up gently, but slow down at once.
-        if speed < math.hypot(*self.velocity):
+        if math.hypot(*wanted) < math.hypot(*self.velocity):
             self.velocity = wanted
         else:
             self.velocity = ramp(self.velocity, wanted, self.acceleration * DT)
 
         # The map's x and y, turned into the drone's forward and left.
-        vx, vy = self.velocity
+        vx, vy, vz = self.velocity
         msg = Twist()
         msg.linear.x = vx * math.cos(heading) + vy * math.sin(heading)
         msg.linear.y = -vx * math.sin(heading) + vy * math.cos(heading)
+        msg.linear.z = vz
         msg.angular.z = turn_towards(heading, face, self.turn_rate)
         self.pub.publish(msg)
         return None
@@ -250,24 +264,24 @@ class Follower(Node):
 
     def is_clear(self, a, b):
         """Return True if every square on the straight line between two places is free."""
-        info, _, price = self.map
-        if grid.square(info, a) is None or grid.square(info, b) is None:
+        layers = self.map
+        if layers.square(a) is None or layers.square(b) is None:
             return False
-        return math.isfinite(line_price(price, grid.exact_square(info, a),
-                                        grid.exact_square(info, b)))
+        return math.isfinite(line_price(self.price, layers.exact_square(a),
+                                        layers.exact_square(b), layers.rise))
 
     def speed_here(self, *places):
         """Return the top speed: full in open space, slow next to a wall."""
-        info, cost, _ = self.map
+        cost = self.map.cost
         worst = 0
         for place in places:
-            square = grid.square(info, place)
+            square = self.map.square(place)
             value = COSTLIEST if square is None or cost[square] < 0 else int(cost[square])
             worst = max(worst, min(value, COSTLIEST))
         return self.speed - (self.speed - self.slow_speed) * worst / COSTLIEST
 
     def stop(self):
-        self.velocity = (0.0, 0.0)
+        self.velocity = (0.0, 0.0, 0.0)
         self.pub.publish(Twist())
 
 

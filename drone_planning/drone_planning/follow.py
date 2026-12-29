@@ -5,11 +5,16 @@ The drone chases a point a little further along the route, like a donkey after a
 rounds off the corners. The carrot is only put where the drone can fly straight to it, so
 rounding a corner never cuts through a wall.
 
-Places are (x, y) in metres on the map. A route is a list of places.
+Places are (x, y, z) in metres on the map. A route is a list of places.
 """
 import math
 
 import numpy as np
+
+
+def between(a, b, part):
+    """Return the place this part of the way from a to b: 0 is a, 1 is b."""
+    return tuple(u + part * (v - u) for u, v in zip(a, b))
 
 
 def progress(route, place):
@@ -20,10 +25,9 @@ def progress(route, place):
         if length == 0.0:
             continue
         # How far along this piece the nearest point is: 0 is its start and 1 its end.
-        part = ((place[0] - a[0]) * (b[0] - a[0]) + (place[1] - a[1]) * (b[1] - a[1])) / length**2
+        part = sum((p - u) * (v - u) for p, u, v in zip(place, a, b)) / length**2
         part = min(1.0, max(0.0, part))
-        gap = math.hypot(a[0] + part * (b[0] - a[0]) - place[0],
-                         a[1] + part * (b[1] - a[1]) - place[1])
+        gap = math.dist(between(a, b, part), place)
         if gap < best_gap:
             best, best_gap = done + part * length, gap
         done += length
@@ -39,8 +43,7 @@ def point_at(route, distance):
     for a, b in zip(route, route[1:]):
         length = math.dist(a, b)
         if distance < length:
-            part = distance / length
-            return (a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1]))
+            return between(a, b, distance / length)
         distance -= length
     return route[-1]
 
@@ -95,6 +98,21 @@ def safe_speed(distance, braking, delay):
     """
     lost = braking * delay
     return math.sqrt(lost**2 + 2 * braking * max(distance, 0.0)) - lost
+
+
+def velocity_towards(place, target, speed, climb_speed):
+    """
+    Return the velocity (x, y, z) that flies straight at a target.
+
+    When the way is steep, all of it is slowed down until the climb is slow enough. So the drone
+    stays on the line, instead of getting ahead of its own climb.
+    """
+    away = math.dist(place, target)
+    if away == 0.0 or speed <= 0.0:
+        return (0.0, 0.0, 0.0)
+    velocity = [(t - p) / away * speed for p, t in zip(place, target)]
+    slower = min(1.0, climb_speed / max(abs(velocity[2]), 1e-9))
+    return tuple(v * slower for v in velocity)
 
 
 def turn_towards(heading, target, fastest, gain=1.5):
