@@ -1,4 +1,6 @@
 Panels:
+  - Class: drone_panel/DronePanel
+    Name: Drone
   - Class: rviz_common/Displays
     Name: Displays
   - Class: rviz_common/Views

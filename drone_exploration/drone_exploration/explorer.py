@@ -132,7 +132,7 @@ class Explorer(Node):
             self.looked = np.zeros(0, int)
             self.views = 0
             response.success = True
-            response.message = 'Exploring. Press any key in the keyboard terminal to stop.'
+            response.message = 'Exploring. Set a goal or land to stop.'
             self.get_logger().info('Exploring.')
         return response
 

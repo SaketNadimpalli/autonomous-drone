@@ -34,6 +34,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
     ├── drone_exploration/  chooses where to fly next, to see the whole house
     ├── drone_msgs/         our own message types
     ├── drone_height/       the height, from the rangefinder
+    ├── drone_panel/        the Take off, Explore and Land buttons in RViz, in C++
     ├── drone_planning/     the safety map, A* routes across it, and following them
     ├── drone_ui/           the goal you can drag in RViz
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
@@ -61,7 +62,10 @@ ros2 launch drone_bringup drone.launch.py              # everything; Ctrl+C stop
 ros2 run teleop_twist_keyboard teleop_twist_keyboard   # keyboard control, second terminal
 ```
 
-Take off and land from a third terminal:
+Take off, explore and land with the buttons in RViz: the **Drone** panel, on the left below the camera
+image. If you close it, get it back with Panels > Add New Panel > DronePanel.
+
+The same from a terminal:
 
 ```bash
 ros2 service call /takeoff std_srvs/srv/Trigger
@@ -429,13 +433,13 @@ Settings for all three are in `drone_bringup/config/planning.yaml`.
 
 ## Exploring
 
-Take off, wait until the drone hovers, then call `/explore`. It flies through the house until
+Take off, wait until the drone hovers, then press **Explore** in RViz or call `/explore`. It flies through the house until
 nothing is left to see, and then flies back to where it started exploring. It does not land.
 
 It works in two parts: first **the rooms**, with the lidar at one height, and then **the gaps**, with
 the camera from any height. `fill_gaps: false` in the settings stops after the rooms.
 
-**To stop it, press any key in the keyboard terminal.** Clicking a goal or landing stops it too.
+**To stop it, set a goal, press Land, or press any key in the keyboard terminal.**
 
 ```
 /map, /safety_layers and /voxel_grid ─► explorer ─► /goal_pose ─► planner ─► follower

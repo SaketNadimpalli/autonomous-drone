@@ -1,0 +1,5 @@
+<library path="drone_panel">
+  <class name="drone_panel/DronePanel" type="drone_panel::DronePanel" base_class_type="rviz_common::Panel">
+    <description>Buttons to take off, explore and land.</description>
+  </class>
+</library>

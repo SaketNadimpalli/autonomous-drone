@@ -11,6 +11,7 @@
   <exec_depend>drone_description</exec_depend>
   <exec_depend>drone_exploration</exec_depend>
   <exec_depend>drone_height</exec_depend>
+  <exec_depend>drone_panel</exec_depend>
   <exec_depend>drone_planning</exec_depend>
   <exec_depend>drone_slam</exec_depend>
   <exec_depend>drone_ui</exec_depend>
