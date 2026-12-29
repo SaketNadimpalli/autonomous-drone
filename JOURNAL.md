@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-29: Flying in 3D: over, under and stuck
+## 2026-12-29: Flying in 3D: over, under and stuck (`411c110`)
 
 **Goal:** let A* choose the height too. The safety map became a stack of maps, one every 0.2 m of
 height, and A* can move between them.
