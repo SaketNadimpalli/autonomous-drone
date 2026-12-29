@@ -18,6 +18,10 @@ planner:
     climb_price: 2.0       # a metre up or down counts as this many metres along
     hidden_price: 5.0      # of flying where the camera has not looked. 1 is open space
     click_height: 1.2      # m, for goals without a height, such as those clicked in RViz
+    camera_half_view: 26.0 # degrees the camera sees up and down from straight ahead, a bit less
+    camera_range: 3.5      # m, how far away it may stand to look at something
+    clearance: 0.44        # m, the drone's radius and margin, as above
+    drone_reach: 0.34      # m, how far the drone reaches down, with its margin, as above
     escape_distance: 0.5   # m, how far into a blocked area the drone may be and still get out
     arrived_distance: 0.2  # m, this close to the goal counts as there
 

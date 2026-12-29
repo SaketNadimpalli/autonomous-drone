@@ -4,6 +4,26 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-29: A clicked height did nothing
+
+**Seen:** after `click_height` was changed, clicked goals often did not change the height. The drone
+stopped with "cannot see enough of the way from here".
+
+**Cause:** the height was set correctly. But the camera sees only about 29 degrees up and down, so it
+had never seen the space right above the drone. The drone will not fly into unseen space, and it did
+not know how to go and look. This was the "still open" point of the entry below.
+
+**Fix:** it now picks a spot far enough away to see that space, flies there, looks for a second, and
+then carries on to the goal. If a person takes over or it lands, the goal is dropped.
+
+**Result:** the same clicks now work: 1.8 m right after takeoff took 27 s, with the look, and then
+1.0 m took 13 s. It also gets under the hanging beam without being flown back by hand first.
+
+**Also fixed:** exploring took its height from `click_height`. It now has its own `height`.
+
+**Learned:** I had seen this in my own tests, and only wrote it down as a limit. For someone flying
+it, it was the first thing that went wrong.
+
 ## 2026-12-29: Flying in 3D: over, under and stuck (`411c110`)
 
 **Goal:** let A* choose the height too. The safety map became a stack of maps, one every 0.2 m of

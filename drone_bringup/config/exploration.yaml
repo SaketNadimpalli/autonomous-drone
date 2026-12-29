@@ -8,3 +8,4 @@ explorer:
     patience: 10.0        # s without getting anywhere, before it gives up on an edge
     wall_penalty: 4.0     # the same as the planner's, so both agree on what a route costs
     escape_distance: 0.5  # m, the same as the planner's
+    height: 1.2           # m, to explore at. The same as usual_height in planning.yaml

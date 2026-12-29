@@ -376,8 +376,9 @@ things where that is cheaper. Then it replaces the small zigzags with straight l
 - A metre up or down costs as much as 2 m along (`climb_price`).
 - If there is a way through places it has seen, it takes that. If not, it plans through hidden space
   but flies only the part before it. From there it sees more, and plans again.
-- It can get stuck if the only way is right above or below, or too close to look at: the
-  camera needs about 1.5 m of distance. Fly back a little and it can go on.
+- If the way is right above or below, or too close for the camera, it first flies to a spot from
+  where it can see it, and looks for a second (`drone_planning/look.py`). So a change of height can
+  start with the drone flying a few metres away and back. That takes longer in a new place.
 - Unseen places are never crossed. A goal there is remembered, and gets a route once the drone
   has seen enough.
 - The route is planned again with every new map, about once a second.

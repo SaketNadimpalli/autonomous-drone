@@ -48,6 +48,8 @@ class Explorer(Node):
         self.escape = self.declare_parameter('escape_distance', 0.5).value
         self.patience = self.declare_parameter('patience', 10.0).value
 
+        self.height = self.declare_parameter('height', 1.2).value
+
         self.exploring = False
         self.flying = False
         self.home = None            # where exploring started, on the map
@@ -208,6 +210,7 @@ class Explorer(Node):
         msg.header.frame_id = 'map'
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.pose.position.x, msg.pose.position.y = place
+        msg.pose.position.z = self.height
         msg.pose.orientation.z = math.sin(heading / 2)
         msg.pose.orientation.w = math.cos(heading / 2)
         self.sent = msg             # so that it knows its own goal when it hears it
