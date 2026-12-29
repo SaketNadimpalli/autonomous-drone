@@ -9,3 +9,18 @@ explorer:
     wall_penalty: 4.0     # the same as the planner's, so both agree on what a route costs
     escape_distance: 0.5  # m, the same as the planner's
     height: 1.2           # m, to explore at. The same as usual_height in planning.yaml
+
+    # Looking at what the camera missed, once all rooms have been seen
+    fill_gaps: true         # false stops after the rooms, which is much quicker
+    fewest_gaps: 200        # cubes of 5 cm. A view that shows fewer is not worth it
+    smallest_patch: 20      # cubes. Smaller patches of gaps are ignored
+    near_cost_gaps: 3.0     # m, added to every route, as above
+    gap_bottom: -0.15       # m, only look for gaps between these two. The floor is at -0.2
+    gap_top: 2.2            # m, as high as the drone's top can reach
+    spot_spacing: 0.4       # m between the places it may look from. Less is slower to work out
+    look_time: 1.0          # s to stand and look, so that the 3D map can catch up
+    climb_price: 2.0        # the same as the planner's
+    camera_half_width: 33.0     # degrees the camera sees to each side, a bit less
+    camera_half_height: 26.0    # degrees it sees up and down, a bit less
+    camera_nearest: 0.45    # m
+    camera_farthest: 3.5    # m

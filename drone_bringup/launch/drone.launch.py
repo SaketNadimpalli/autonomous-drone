@@ -21,6 +21,7 @@ MODULES = {
     'voxels': 'the voxel mapper, which builds the 3D map',
     'planning': 'the safety map, route planner and route follower',
     'exploration': 'the explorer, which waits for /explore',
+    'ui': 'the goal you can drag in RViz',
     'frames': 'the fixed transforms',
     'rviz': 'RViz',
 }

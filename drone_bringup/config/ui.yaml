@@ -1,0 +1,5 @@
+# Settings for drone_ui.
+goal_handle:
+  ros__parameters:
+    lowest: 0.8     # m, the same as in planning.yaml
+    highest: 2.0    # m, the same as in planning.yaml

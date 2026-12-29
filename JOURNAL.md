@@ -4,6 +4,31 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-29: Exploring in 3D, and a goal you can drag
+
+**Goal:** complete the 3D map, not just the floor plan. And choose a goal's height in RViz instead of
+with a command.
+
+**How:** first the rooms with the lidar, as before. Then the gaps: unseen cubes next to free ones. The
+drone keeps choosing the place, height and direction that shows the most gaps for the flying it
+costs. In RViz a handle can be dragged to any place and height, and clicked to fly there.
+
+**Result:** 99% of the real surfaces are in the 3D map, up from 72% after only the rooms (64% with GPS
+on). It takes 3.5 to 5 minutes instead of about 40 s.
+
+**Went wrong:**
+- Choosing a view took seconds. Now a quick guess, which is never too low, puts the views in order,
+  and only the promising ones are checked properly. The answer is the same.
+- Exploring stopped because "someone else set a goal". That was its own: it had sent the next goal
+  before it heard the last one back. It now remembers the last few it sent.
+- It waited 10 s in front of a slot it cannot see into. Once it has arrived, it now waits 5 s.
+
+**Still open:** it always takes the best view right now, so it flies back and forth between rooms.
+Choosing takes 1 to 3 s on the desktop while the drone hovers, and will take longer on a Pi 5.
+
+**Learned:** a guess that is never too low lets you skip work and still get the best answer. A* uses
+the same trick, with a guess that is never too high.
+
 ## 2026-12-29: A clicked height did nothing (`29696d9`)
 
 **Seen:** after `click_height` was changed, clicked goals often did not change the height. The drone

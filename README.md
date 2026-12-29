@@ -35,6 +35,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
     ├── drone_msgs/         our own message types
     ├── drone_height/       the height, from the rangefinder
     ├── drone_planning/     the safety map, A* routes across it, and following them
+    ├── drone_ui/           the goal you can drag in RViz
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
     ├── drone_voxels/       the 3D map, from the depth camera
     └── px4_adapter/        the only node that talks to PX4
@@ -79,6 +80,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `height.launch.py` | The height tracker |
 | `voxels.launch.py` | The voxel mapper, for the 3D map |
 | `planning.launch.py` | The safety map, the route planner and the route follower |
+| `ui.launch.py` | The goal you can drag in RViz |
 | `exploration.launch.py` | The explorer, which waits for `/explore` |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
@@ -371,7 +373,11 @@ The route is drawn in green and published on `/path`, and **the drone sets off a
 `planner` uses A* to find the cheapest route through the stack of safety maps, going over or under
 things where that is cheaper. Then it replaces the small zigzags with straight lines. How A* works is explained in `drone_planning/astar.py`.
 
-- A goal clicked in RViz has no height, so it gets `click_height`. To click goals at 1.8 m instead:
+- **To choose a height in RViz, use the goal handle.** It appears in front of the drone after takeoff.
+  Drag the square to move it, the blue arrows to change its height, and the ring to turn it. Click
+  the ball to fly there. Green is free, yellow has not been looked at yet, and red cannot be flown
+  to. Right-click it to bring it back to the drone.
+- The "2D Goal Pose" button has no height, so it uses `click_height`. To change that:
   `ros2 param set /planner click_height 1.8`
 - A metre up or down costs as much as 2 m along (`climb_price`).
 - If there is a way through places it has seen, it takes that. If not, it plans through hidden space
@@ -426,16 +432,23 @@ Settings for all three are in `drone_bringup/config/planning.yaml`.
 Take off, wait until the drone hovers, then call `/explore`. It flies through the house until
 nothing is left to see, and then flies back to where it started exploring. It does not land.
 
+It works in two parts: first **the rooms**, with the lidar at one height, and then **the gaps**, with
+the camera from any height. `fill_gaps: false` in the settings stops after the rooms.
+
 **To stop it, press any key in the keyboard terminal.** Clicking a goal or landing stops it too.
 
 ```
-/map and /safety_map ─► explorer ─► /goal_pose ─► planner ─► follower
+/map, /safety_layers and /voxel_grid ─► explorer ─► /goal_pose ─► planner ─► follower
          ▲                                                      │
          └──────────── the drone moves and sees more ◄──────────┘
 ```
 
 `explorer` does what you do when you click goals, so the planner and follower do not know the
-difference. Each new map:
+difference.
+
+### The rooms
+
+Each new map:
 
 1. It finds the **edges**: lines of free floor next to unseen places. RViz shows them in yellow,
    and the best one in orange.
@@ -450,6 +463,33 @@ How it chooses is explained in `drone_exploration/edges.py`. Settings are in
 `drone_bringup/config/exploration.yaml`. Raise `shortest_edge` to skip small corners behind
 furniture and finish sooner.
 
+### The gaps
+
+A **gap** is a cube the camera has not seen, right next to one it knows is free. RViz shows them in
+purple, and the view it chose as an orange arrow.
+
+1. It takes places all over the free space, at each height, and works out which gaps the camera would
+   see from there in each direction. Nothing may be in the way.
+2. It goes to the view with the most gaps for its cost, looks for a second, and chooses again.
+3. Gaps that still cannot be seen from there are not tried again. It is done when no view shows
+   more than 200 gaps (`fewest_gaps`).
+
+How it chooses is explained in `drone_exploration/gaps.py`.
+
+Tested in the house. "Complete" is the share of all real surfaces that are in the 3D map, to within
+10 cm:
+
+| | Rooms only | With the gaps |
+|---|---|---|
+| Complete, GPS off | 72% | 99% |
+| Complete, GPS on | 64% | 99% |
+| Time | 30 to 45 s | 3.5 to 5 min |
+
+The drone stayed at least 0.43 m from walls (the propellers reach 0.39 m), and at least 0.22 m above
+furniture.
+
+### Results for the rooms
+
 Tested in the house with four explorations, three with GPS off and one with it on:
 
 - All four saw the whole floor at the lidar's height, about 73 m2, in 39 to 75 s.
@@ -457,7 +497,7 @@ Tested in the house with four explorations, three with GPS off and one with it o
   maps were within 5 cm.
 
 **Limits:** it always takes the best edge right now and does not plan a whole tour, so it sometimes
-flies back through rooms. "Seen" means seen at the lidar's height, not under tables.
+flies back through rooms. Choosing a view takes 1 to 3 s on the desktop, and the drone hovers meanwhile.
 
 ## Frames
 
