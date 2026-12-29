@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-29: A clicked height did nothing
+## 2026-12-29: A clicked height did nothing (`29696d9`)
 
 **Seen:** after `click_height` was changed, clicked goals often did not change the height. The drone
 stopped with "cannot see enough of the way from here".
