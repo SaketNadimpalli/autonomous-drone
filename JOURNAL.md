@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-29: Exploring in 3D, and a goal you can drag
+## 2026-12-29: Exploring in 3D, and a goal you can drag (`76a1ea6`)
 
 **Goal:** complete the 3D map, not just the floor plan. And choose a goal's height in RViz instead of
 with a command.
