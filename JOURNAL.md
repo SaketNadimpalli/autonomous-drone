@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-30: The two-storey house, and what breaks in it
+## 2026-12-30: The two-storey house, and what breaks in it (`1255ed6`)
 
 **Goal:** a test house like the real one, with two floors, stairs and glass. Then fly the drone in it
 unchanged, to see what has to be fixed.
