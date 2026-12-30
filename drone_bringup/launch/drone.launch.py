@@ -19,6 +19,7 @@ MODULES = {
     'slam': 'slam_toolbox, which builds the map and corrects the position',
     'height': 'the height tracker, which uses the rangefinder',
     'voxels': 'the voxel mapper, which builds the 3D map',
+    'glass': 'the glass marker, for glass you mark in RViz',
     'planning': 'the safety map, route planner and route follower',
     'exploration': 'the explorer, which waits for /explore',
     'ui': 'the goal you can drag in RViz',

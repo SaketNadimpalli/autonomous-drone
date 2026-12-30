@@ -16,7 +16,8 @@ DronePanel::DronePanel(QWidget * parent)
   takeoff_ = add_button("Take off", "takeoff");
   explore_ = add_button("Explore", "explore");
   land_ = add_button("Land", "land");
-  for (auto button : {takeoff_, explore_, land_}) {
+  glass_ = add_button("Add glass", "add_glass");
+  for (auto button : {takeoff_, explore_, land_, glass_}) {
     row->addWidget(button);
   }
   answer_ = new QLabel("Waiting for the drone.");
@@ -46,7 +47,7 @@ void DronePanel::onInitialize()
 void DronePanel::connect_to(rclcpp::Node::SharedPtr node)
 {
   node_ = node;
-  for (const std::string service : {"takeoff", "explore", "land"}) {
+  for (const std::string service : {"takeoff", "explore", "land", "add_glass"}) {
     clients_[service] = node_->create_client<Trigger>(service);
   }
   // Transient local: RViz may start after the drone last said if it is flying.

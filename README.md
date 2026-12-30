@@ -31,6 +31,7 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
 └── autonomous-drone/       this repo, one ROS package per job
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
+    ├── drone_glass/        glass the sensors cannot see, marked by hand in RViz
     ├── drone_exploration/  chooses where to fly next, to see the whole house
     ├── drone_msgs/         our own message types
     ├── drone_height/       the height, from the rangefinder
@@ -85,6 +86,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `voxels.launch.py` | The voxel mapper, for the 3D map |
 | `planning.launch.py` | The safety map, the route planner and the route follower |
 | `ui.launch.py` | The goal you can drag in RViz |
+| `glass.launch.py` | The glass marker, for glass you mark in RViz |
 | `exploration.launch.py` | The explorer, which waits for `/explore` |
 | `frames.launch.py` | The fixed transforms |
 | `rviz.launch.py` | RViz with the saved view |
@@ -158,8 +160,7 @@ launch again.
 
 **The drone is not ready for this house yet:**
 
-- It does not know about glass. It flies into the patio door and the windows, also by itself with
-  Explore.
+- It cannot see the glass, so **mark it before you fly near it**. See [Glass](#glass).
 - It cannot be sent upstairs. Goals are limited to 0.8 to 2.0 m, and SLAM only maps one floor.
 - Flown up the stairs by hand, its height stays right to about 0.1 m. But halfway up its position
   jumps by over 1 m for about a second.
@@ -318,7 +319,8 @@ So one bad reading is outvoted, and a chair that is moved away disappears.
 
 - It uses 5 images per second, up to 4 m away, and only while flying.
 - The grid grows by itself, also upwards. The whole test house takes about 13 MB.
-- `/voxel_grid` has every solid and free voxel, one bit each. `/voxels` has only the solid ones.
+- `/voxel_grid` has every solid and free voxel, one bit each. `/voxels` has only the solid ones,
+  without those more than 0.9 m above the drone (`show_above`), or RViz would only show the ceiling.
 - Height 0 on the map is `base_link` when parked, so the floor is at about -0.2 m. The drone's
   height uses the same zero, so the two agree.
 - The camera only sees forwards. After exploring, about a quarter of the walls, furniture and
@@ -451,6 +453,34 @@ Tested in the house: a tour of all four rooms, with GPS on and off, never came c
 to a wall (the propellers reach 0.39 m). It flew around a new pillar without touching it.
 
 Settings for all three are in `drone_bringup/config/planning.yaml`.
+
+## Glass
+
+The lidar and the depth camera look straight through glass. So you mark it by hand, and the drone
+treats it as a wall, at every height.
+
+1. Take off, and press **Add glass** in the Drone panel in RViz. A blue pane appears 2 m in front of
+   the drone.
+2. Drag the two balls at its top to the two ends of the window or door. The orange line on the map
+   shows where the glass meets the floor. It should run from wall to wall.
+3. Right-click the pane to delete it.
+
+```
+"Add glass" and your drags ─► glass_marker ─► /glass ─┬─► safety_map ─► planner and follower
+                                   │                  └─► explorer
+                                   └─► ~/.ros/glass_<world>.yaml
+```
+
+- **Mark all the glass before you press Explore.** The drone cannot warn you about a pane you missed.
+- The panes are saved for each `world`, and come back at the next launch. But they are places on the
+  map, and the map starts where the drone takes off. **So always take off from the same place, facing
+  the same way,** and check that the panes line up before you fly.
+- Even then they can be about 0.2 m off, because the drone drifts a little while it takes off. So each
+  pane counts as 0.2 m thicker on both sides, and longer at both ends (`GLASS_MARGIN` in
+  `drone_planning/grid.py`). The drone stays about 0.65 m away from the pane you marked.
+- Only move a pane while the drone is not close to it: the change counts as soon as you let go.
+- What the lidar sees through marked glass, such as the garden, is not explored.
+- The keyboard ignores glass, like all other obstacles.
 
 ## Exploring
 

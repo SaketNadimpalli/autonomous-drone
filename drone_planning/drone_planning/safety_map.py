@@ -3,13 +3,14 @@ Publish where the drone can safely fly, at each height. The maths is in safety.p
 
 In:   map (nav_msgs/OccupancyGrid), from SLAM
       voxel_grid (drone_msgs/VoxelGrid), the 3D map. Without it, only the usual height is used
+      glass (drone_msgs/Glass), marked by hand. It counts as a wall at every height
       flying (std_msgs/Bool), and the map -> base_link transform, for the drone's height
 Out:  safety_layers (drone_msgs/SafetyLayers), a safety map for each height, for the planner
       and the follower
       safety_map (nav_msgs/OccupancyGrid), only the one for the usual height, for the explorer
       and RViz: -1 not seen yet, 0 to 90 free (higher is closer to a wall), 100 blocked
       obstacles (sensor_msgs/PointCloud2), what the lidar misses at the height the drone is at
-      now, for the follower and RViz
+      now, and all glass, for the follower and RViz
 
 At the usual height and at its own, the drone may also fly where the camera has not looked yet:
 the lidar has seen all round, and the drone faces the way it flies. At any other height, the
@@ -17,7 +18,7 @@ camera must have seen that the space is free. If not, it is marked as hidden, -2
 """
 from array import array
 
-from drone_msgs.msg import SafetyLayers, VoxelGrid
+from drone_msgs.msg import Glass, SafetyLayers, VoxelGrid
 from nav_msgs.msg import OccupancyGrid
 import numpy as np
 import rclpy
@@ -31,7 +32,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 from drone_planning import grid
 from drone_planning.cubes import Cubes
-from drone_planning.safety import extra_walls, safety_map
+from drone_planning.safety import extra_walls, safety_map, WALL
 
 
 class SafetyMap(Node):
@@ -55,6 +56,7 @@ class SafetyMap(Node):
         self.heights = [self.usual + i * self.spacing for i in range(-down, up + 1)]
         self.map = None
         self.cubes = None
+        self.glass = None
         self.flying = False
 
         self.tf = Buffer()
@@ -66,6 +68,7 @@ class SafetyMap(Node):
         self.obstacle_pub = self.create_publisher(PointCloud2, 'obstacles', qos)
         self.create_subscription(OccupancyGrid, 'map', self.on_map, qos)
         self.create_subscription(VoxelGrid, 'voxel_grid', self.on_voxels, qos)
+        self.create_subscription(Glass, 'glass', self.on_glass, qos)
         self.create_subscription(Bool, 'flying', self.on_flying, qos)
 
     def on_flying(self, msg):
@@ -81,6 +84,11 @@ class SafetyMap(Node):
         if self.map is not None:
             self.publish()
 
+    def on_glass(self, msg):
+        self.glass = msg
+        if self.map is not None:
+            self.publish()
+
     def height(self):
         """Return the height of the drone, or None if it is not flying."""
         try:
@@ -92,13 +100,16 @@ class SafetyMap(Node):
     def publish(self):
         info, lidar = self.map.info, grid.values(self.map)
         now = self.height()
+        clear = lidar <= WALL
+        grid.add_glass(lidar, info, self.glass)
+        glass = clear & (lidar > WALL)
         # First the obstacles, so that the follower knows them before the new route.
         extra = np.zeros(lidar.shape, bool)
         if self.cubes is not None and now is not None:
             solid, _ = self.cubes.level_with(info, now, self.below, self.above)
             extra = extra_walls(lidar, solid)
         self.obstacle_pub.publish(grid.points_cloud(
-            self.map.header, [(*grid.middle(info, s), 0.0) for s in np.argwhere(extra)]))
+            self.map.header, [(*grid.middle(info, s), 0.0) for s in np.argwhere(extra | glass)]))
 
         layers = np.stack([self.layer(lidar, height, now) for height in self.heights])
         self.layers_pub.publish(SafetyLayers(

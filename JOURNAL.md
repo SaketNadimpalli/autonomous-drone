@@ -4,6 +4,33 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-30: Glass, marked by hand
+
+**Goal:** stop flying into glass the sensors cannot see.
+
+**Fix:** an "Add glass" button in RViz puts a pane on the map, and its ends can be dragged into place.
+The safety map and the explorer treat it as a wall. The panes are saved for each house.
+
+**Result:** a goal in the garden is refused, where the drone crashed before. Explore stayed at least
+0.5 m from all glass and finished the ground floor. With the panes moved 0.2 m on purpose it was still
+0.56 m, and 71 m2 of floor. It flew over the table with only 0.13 m to spare.
+
+**Went wrong:**
+- Saved panes lined up within 2 cm after the first restart, but were about 0.2 m off after another. The
+  map starts where the drone is after takeoff, and it drifts a little on the way up. The drone only
+  has 5 cm to spare, so that could reach the glass. Now a pane counts as 0.2 m bigger all round. Tested
+  with panes moved 0.2 m on purpose.
+- The same shift left a gap beside a window, and the garden was explored as part of the house, from
+  the inside: 107 m2 of floor instead of 73.
+- Explore stared at windows. Nothing comes back from the sky, so the floor in front stayed unseen. It
+  now ignores that strip: the rooms take 40 s instead of 164 s.
+- RViz would only show the ceiling. It now leaves out what is far above the drone.
+
+**Still open:** the drone cannot warn about a pane that was not marked. And the map starts from nothing
+at each launch. Finding itself on a saved map would remove the 0.2 m, and two floors need that too.
+
+**Learned:** one good result is not a test. The second restart found what the first one hid.
+
 ## 2026-12-30: The two-storey house, and what breaks in it (`1255ed6`)
 
 **Goal:** a test house like the real one, with two floors, stairs and glass. Then fly the drone in it

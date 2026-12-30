@@ -58,6 +58,31 @@ def find_edges(grid, shortest, longest):
     return edges
 
 
+def leave_out_near_glass(grid, glass, reach):
+    """
+    Turn unseen squares up to reach squares from the glass into walls.
+
+    The lidar gets nothing back from the sky, so in front of a window some squares stay unseen,
+    however long the drone looks.
+    """
+    if glass.any():
+        near = ndimage.distance_transform_edt(~glass) <= reach
+        grid[near & (grid == UNSEEN)] = 100
+
+
+def leave_out_other_side(grid, start):
+    """
+    Turn free squares into walls if no free squares join them to start.
+
+    What the lidar sees through a window is on the map too, but the drone cannot get there, so it
+    is not worth looking at. Unseen squares stay unseen.
+    """
+    free = (grid >= 0) & (grid < WALL)
+    labels, _ = ndimage.label(free)
+    if labels[start]:
+        grid[free & (labels != labels[start])] = 100
+
+
 def can_see(grid, a, b):
     """Return True if no wall is on the straight line between two squares."""
     steps = max(2, int(2 * math.dist(a, b)) + 1)

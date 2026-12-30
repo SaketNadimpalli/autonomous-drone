@@ -1,7 +1,8 @@
 """Check the choice of edges, and explore a make-believe house with a make-believe lidar."""
 import math
 
-from drone_exploration.edges import can_see, find_edges, rank_edges, still_there
+from drone_exploration.edges import can_see, find_edges, leave_out_near_glass
+from drone_exploration.edges import leave_out_other_side, rank_edges, still_there
 from drone_planning.astar import find_route, nearest_free, square_prices
 from drone_planning.safety import safety_map
 import numpy as np
@@ -92,3 +93,26 @@ def test_explores_the_whole_house():
     assert not edges
     assert (seen[truth == 0] == 0).mean() > 0.98
     assert flown < 20.0
+
+
+def test_what_is_seen_through_glass_is_left_out():
+    grid = np.full((40, 60), -1, np.int8)
+    grid[5:30, 5:50] = 0
+    grid[5:30, 25] = 100                # glass, with a garden behind it
+    leave_out_other_side(grid, (10, 10))
+    assert (grid[5:30, 26:50] == 100).all()
+    assert (grid[5:30, 5:25] == 0).all()
+    assert (grid[30:] == -1).all()
+    # So the only edges left are around the room itself.
+    assert all(e.squares[:, 1].max() < 25 for e in find_edges(grid, 6, 30))
+
+
+def test_unseen_strip_at_a_window_is_no_edge():
+    grid = np.zeros((40, 60), np.int8)
+    grid[[0, -1], :] = grid[:, [0, -1]] = 100
+    grid[1:6, 20:40] = -1               # in front of a window in the first row
+    glass = np.zeros(grid.shape, bool)
+    glass[0, 20:40] = True
+    assert find_edges(grid, 6, 30)
+    leave_out_near_glass(grid, glass, 8)
+    assert not find_edges(grid, 6, 30)

@@ -7,3 +7,4 @@ voxel_mapper:
     pixel_step: 2        # use every 2nd pixel
     rate: 5.0            # images per second
     publish_every: 0.5   # s between messages for RViz and the safety map
+    show_above: 0.9      # m, RViz only shows cubes up to this far above the drone: no ceiling

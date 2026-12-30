@@ -76,6 +76,14 @@ Visualization Manager:
       Show Descriptions: true
       Show Axes: false
       Show Visual Aids: false
+    - Class: rviz_default_plugins/InteractiveMarkers
+      Name: Glass
+      Enabled: true
+      Value: true
+      Interactive Markers Namespace: /glass_marker
+      Show Descriptions: false
+      Show Axes: false
+      Show Visual Aids: false
     - Class: rviz_default_plugins/TF
       Name: TF
       Enabled: true

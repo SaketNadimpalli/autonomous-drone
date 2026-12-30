@@ -8,6 +8,7 @@ In:   explore (std_srvs/Trigger), to start. The drone must be flying
       map and safety_map (nav_msgs/OccupancyGrid)
       safety_layers (drone_msgs/SafetyLayers) and voxel_grid (drone_msgs/VoxelGrid). Without
       these two it only explores the rooms
+      glass (drone_msgs/Glass), marked by hand. What is behind it is not explored
       flying (std_msgs/Bool), and the map -> base_link transform
       cmd_vel (geometry_msgs/Twist), what a person sends. Any message here stops exploring
 Out:  goal_pose (geometry_msgs/PoseStamped), the same topic as RViz's "2D Goal Pose" button. A
@@ -21,7 +22,7 @@ from collections import deque
 import math
 import time
 
-from drone_msgs.msg import SafetyLayers, VoxelGrid
+from drone_msgs.msg import Glass, SafetyLayers, VoxelGrid
 from drone_planning import grid
 from drone_planning.astar import costs_from, nearest_free, square_prices
 from drone_planning.cubes import Cubes
@@ -38,7 +39,8 @@ from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
-from drone_exploration.edges import Edge, find_edges, rank_edges, still_there, WALL
+from drone_exploration.edges import Edge, find_edges, leave_out_near_glass
+from drone_exploration.edges import leave_out_other_side, rank_edges, still_there, WALL
 from drone_exploration.gaps import best_view, Camera, find_gaps, group
 
 UNSEEN = -1
@@ -58,6 +60,7 @@ class Explorer(Node):
         self.near = self.declare_parameter('near_cost', 2.0).value
         self.reach = self.declare_parameter('view_distance', 3.0).value
         self.wall_penalty = self.declare_parameter('wall_penalty', 4.0).value
+        self.glass_strip = self.declare_parameter('glass_strip', 0.8).value
         self.escape = self.declare_parameter('escape_distance', 0.5).value
         self.patience = self.declare_parameter('patience', 10.0).value
 
@@ -88,6 +91,7 @@ class Explorer(Node):
         self.given_up = []          # middles of edges it could not look past
         self.layers = None
         self.cubes = None
+        self.glass = None
         self.view = None            # the View of gaps the drone is flying to
         self.hoped = None           # numbers of the gaps it should show, see gap_numbers()
         self.looking_since = None
@@ -106,6 +110,7 @@ class Explorer(Node):
         self.create_subscription(OccupancyGrid, 'map', self.on_map, kept)
         self.create_subscription(OccupancyGrid, 'safety_map', self.on_safety_map, kept)
         self.create_subscription(SafetyLayers, 'safety_layers', self.on_layers, kept)
+        self.create_subscription(Glass, 'glass', self.on_glass, kept)
         self.create_subscription(VoxelGrid, 'voxel_grid', self.on_voxels, kept)
         self.create_subscription(Bool, 'flying', self.on_flying, kept)
         self.create_subscription(Twist, 'cmd_vel', self.on_person, 10)
@@ -163,6 +168,9 @@ class Explorer(Node):
         if self.exploring and self.view is not None:
             self.check_view()
 
+    def on_glass(self, msg):
+        self.glass = msg
+
     def on_voxels(self, msg):
         self.cubes = Cubes(msg)
 
@@ -188,6 +196,11 @@ class Explorer(Node):
             return                  # too close to something: the follower deals with that
         start = start[1:]
         size = info.resolution
+        glass = np.zeros(seen.shape, int)
+        grid.add_glass(glass, info, self.glass)
+        seen[glass > 0] = 100
+        leave_out_near_glass(seen, glass > 0, self.glass_strip / size)
+        leave_out_other_side(seen, start)
         edges = [e for e in rank_edges(seen, price, start, self.shortest / size,
                                        self.longest / size, self.reach / size, self.near / size)
                  if not self.gave_up_on(grid.middle(info, e.middle))]

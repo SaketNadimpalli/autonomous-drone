@@ -5,6 +5,7 @@ explorer:
     longest_edge: 1.5     # m, longer edges are cut into pieces, each with its own route
     near_cost: 2.0        # m, added to every route. Less makes it prefer small edges close by
     view_distance: 3.0    # m, how far from an edge it may be to look past it
+    glass_strip: 0.8      # m, unseen floor this close to marked glass is not worth a look
     patience: 10.0        # s without getting anywhere, before it gives up on an edge
     wall_penalty: 4.0     # the same as the planner's, so both agree on what a route costs
     escape_distance: 0.5  # m, the same as the planner's

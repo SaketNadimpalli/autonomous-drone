@@ -1,10 +1,10 @@
-// The buttons in RViz: take off, explore and land.
+// The buttons in RViz: take off, explore, land and add glass.
 //
 // Each button calls the service with the same name as the command would, and the line under the
 // buttons shows the answer. RViz panels have to be written in C++, so this is the only package
 // here that is not in Python.
 //
-// Out:  takeoff, explore and land (std_srvs/Trigger)
+// Out:  takeoff, explore, land and add_glass (std_srvs/Trigger)
 // In:   flying (std_msgs/Bool), so that Explore can only be pressed in flight, and Take off
 //       only on the ground
 #pragma once
@@ -48,6 +48,7 @@ private:
   QPushButton * takeoff_;
   QPushButton * explore_;
   QPushButton * land_;
+  QPushButton * glass_;
   QLabel * answer_;
 };
 
