@@ -143,6 +143,27 @@ The doorways are 1.05 m wide. The x500 is about 63 cm wide, so that leaves 21 cm
 the same as the planned 38 cm drone will have in an 80 cm doorway. Hitting a wall can still
 make the drone crash or fly away.
 
+### The two-storey house
+
+```bash
+ros2 launch drone_bringup drone.launch.py world:=two_storey
+```
+
+A harder test, closer to a real house: two floors, straight stairs 1 m wide, ceilings, windows, a
+glass patio door to a fenced garden, and a glass balustrade upstairs. **The glass cannot be seen**,
+only its white frame, because real glass is nearly invisible to the lidar and depth camera too.
+
+`drone_description/scripts/make_two_storey.py` writes the world. Change the sizes there, run it, and
+launch again.
+
+**The drone is not ready for this house yet:**
+
+- It does not know about glass. It flies into the patio door and the windows, also by itself with
+  Explore.
+- It cannot be sent upstairs. Goals are limited to 0.8 to 2.0 m, and SLAM only maps one floor.
+- Flown up the stairs by hand, its height stays right to about 0.1 m. But halfway up its position
+  jumps by over 1 m for about a second.
+
 ### Checking the sensors
 
 With everything running, on the ground or in flight:

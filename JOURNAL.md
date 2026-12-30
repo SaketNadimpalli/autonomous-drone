@@ -4,6 +4,34 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-30: The two-storey house, and what breaks in it
+
+**Goal:** a test house like the real one, with two floors, stairs and glass. Then fly the drone in it
+unchanged, to see what has to be fixed.
+
+**What broke:**
+
+| Test | What happened |
+|---|---|
+| A goal in the garden | Flew into the closed glass door and fell |
+| Explore, downstairs | Hit a window after 43 s |
+| Up the stairs by hand | Position jumped over 1 m halfway up, for about a second, on both flights |
+| A goal upstairs | Refused: more than 2.0 m high |
+| The map upstairs | Nothing was added: SLAM only gets scans from 0.7 to 1.5 m |
+
+**What did not:** the height. The tracker took each step for a new surface, and was at most 0.12 m off
+at the top, after climbing 2.7 m.
+
+**Went wrong:** at first the drone would not go through the glass, which looked like good news. But the
+simulated depth camera saw a transparent pane as a solid wall. Now the pane cannot be seen at all,
+only its frame.
+
+**Not proven:** upstairs it found its place again on the map of downstairs. That works because the
+outside walls are in the same place on both floors. A house with a different upper floor may not be
+so kind.
+
+**Learned:** when a test goes better than expected, check the test first.
+
 ## 2026-12-29: Exploring in 3D, and a goal you can drag (`76a1ea6`)
 
 **Goal:** complete the 3D map, not just the floor plan. And choose a goal's height in RViz instead of
