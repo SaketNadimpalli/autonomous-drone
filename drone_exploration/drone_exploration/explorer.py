@@ -2,13 +2,15 @@
 Explore the house: pick a goal, let the planner and follower fly there, and repeat.
 
 First the rooms: it flies to the edges of the lidar's map, at one height, until the whole floor has
-been seen. Then the gaps: it looks from any height at what the camera has missed so far.
+been seen. Then the gaps: it looks from any height at what the camera has missed so far. It stays
+on the floor it is on.
 
 In:   explore (std_srvs/Trigger), to start. The drone must be flying
       map and safety_map (nav_msgs/OccupancyGrid)
       safety_layers (drone_msgs/SafetyLayers) and voxel_grid (drone_msgs/VoxelGrid). Without
       these two it only explores the rooms
       glass (drone_msgs/Glass), marked by hand. What is behind it is not explored
+      floors (drone_msgs/Floors), for the floor the drone is on
       flying (std_msgs/Bool), and the map -> base_link transform
       cmd_vel (geometry_msgs/Twist), what a person sends. Any message here stops exploring
 Out:  goal_pose (geometry_msgs/PoseStamped), the same topic as RViz's "2D Goal Pose" button. A
@@ -22,7 +24,7 @@ from collections import deque
 import math
 import time
 
-from drone_msgs.msg import Glass, SafetyLayers, VoxelGrid
+from drone_msgs.msg import Floors, Glass, SafetyLayers, VoxelGrid
 from drone_planning import grid
 from drone_planning.astar import costs_from, nearest_free, square_prices
 from drone_planning.cubes import Cubes
@@ -83,6 +85,9 @@ class Explorer(Node):
 
         self.exploring = False
         self.flying = False
+        self.floor = 1              # the drone is on, and how high that is
+        self.level = 0.0
+        self.between = False
         self.home = None            # where exploring started, on the map
         self.began = 0.0
         self.map = None             # the newest one from SLAM
@@ -110,6 +115,7 @@ class Explorer(Node):
         self.create_subscription(OccupancyGrid, 'map', self.on_map, kept)
         self.create_subscription(OccupancyGrid, 'safety_map', self.on_safety_map, kept)
         self.create_subscription(SafetyLayers, 'safety_layers', self.on_layers, kept)
+        self.create_subscription(Floors, 'floors', self.on_floors, kept)
         self.create_subscription(Glass, 'glass', self.on_glass, kept)
         self.create_subscription(VoxelGrid, 'voxel_grid', self.on_voxels, kept)
         self.create_subscription(Bool, 'flying', self.on_flying, kept)
@@ -125,6 +131,8 @@ class Explorer(Node):
             response.message = 'Already exploring.'
         elif not self.flying:
             response.message = 'Not flying. Take off first.'
+        elif self.between:
+            response.message = 'On the stairs. Fly to a floor first.'
         elif place is None:
             response.message = 'The drone is not on the map yet.'
         else:
@@ -168,6 +176,12 @@ class Explorer(Node):
         if self.exploring and self.view is not None:
             self.check_view()
 
+    def on_floors(self, msg):
+        level = msg.levels[msg.number - 1]
+        if (msg.number, level) != (self.floor, self.level):
+            self.stop('this is another floor.')
+        self.floor, self.level, self.between = msg.number, level, msg.between
+
     def on_glass(self, msg):
         self.glass = msg
 
@@ -197,7 +211,7 @@ class Explorer(Node):
         start = start[1:]
         size = info.resolution
         glass = np.zeros(seen.shape, int)
-        grid.add_glass(glass, info, self.glass)
+        grid.add_glass(glass, info, self.glass, self.level)
         seen[glass > 0] = 100
         leave_out_near_glass(seen, glass > 0, self.glass_strip / size)
         leave_out_other_side(seen, start)
@@ -270,7 +284,8 @@ class Explorer(Node):
         floor = np.pad((seen >= 0) & (seen < WALL), 1)      # off the map there is no floor
         over_floor = floor[np.clip(rows, -1, info.height) + 1][
             :, np.clip(columns, -1, info.width) + 1].T
-        inside = over_floor[:, :, None] & (z > self.bottom) & (z < self.top)
+        inside = over_floor[:, :, None] & (
+            z > self.level + self.bottom) & (z < self.level + self.top)
         return find_gaps(cubes.solid, cubes.free, inside, self.patch)
 
     def gap_numbers(self, gaps):
@@ -301,6 +316,8 @@ class Explorer(Node):
         points = corner + (members + 0.5) * cubes.size
 
         price = square_prices(layers.cost, self.wall_penalty)
+        heights = layers.lowest + np.arange(len(price)) * layers.spacing - self.level
+        price[(heights < 0) | (heights > self.top)] = np.inf        # stay on this floor
         start = nearest_free(price, layers.exact_square((*place, self.now_height)),
                              self.escape / size, layers.rise)
         if start is None:
@@ -388,7 +405,7 @@ class Explorer(Node):
         msg.header.frame_id = 'map'
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.pose.position.x, msg.pose.position.y = place
-        msg.pose.position.z = height or self.height
+        msg.pose.position.z = height or self.level + self.height
         msg.pose.orientation.z = math.sin(heading / 2)
         msg.pose.orientation.w = math.cos(heading / 2)
         self.sent.append(msg)
@@ -404,7 +421,7 @@ class Explorer(Node):
             marker.scale.x = marker.scale.y = 0.08
             marker.color.r, marker.color.a = 1.0, 1.0
             marker.color.g = 0.9 if i else 0.5
-            marker.points = [Point(x=x, y=y, z=0.03) for x, y in edge]
+            marker.points = [Point(x=x, y=y, z=self.level + 0.03) for x, y in edge]
             markers.append(marker)
         self.edge_pub.publish(MarkerArray(markers=markers))
 

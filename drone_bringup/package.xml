@@ -10,6 +10,7 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>drone_description</exec_depend>
   <exec_depend>drone_exploration</exec_depend>
+  <exec_depend>drone_floors</exec_depend>
   <exec_depend>drone_glass</exec_depend>
   <exec_depend>drone_height</exec_depend>
   <exec_depend>drone_panel</exec_depend>

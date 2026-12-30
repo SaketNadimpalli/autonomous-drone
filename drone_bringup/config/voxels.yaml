@@ -8,3 +8,4 @@ voxel_mapper:
     rate: 5.0            # images per second
     publish_every: 0.5   # s between messages for RViz and the safety map
     show_above: 0.9      # m, RViz only shows cubes up to this far above the drone: no ceiling
+    show_below: 2.3      # m, and down to this far below it: not the floor below

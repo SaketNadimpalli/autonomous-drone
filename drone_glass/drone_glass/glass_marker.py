@@ -3,6 +3,7 @@ Mark glass by hand in RViz, because the lidar and the depth camera look straight
 
 In:   add_glass (std_srvs/Trigger), the "Add glass" button: puts a new pane in front of the drone
       what you do with the panes in RViz, through the interactive_markers library
+      floors (drone_msgs/Floors), for the floor the drone is on. A new pane belongs to that floor
       the map -> base_link transform
 Out:  glass (drone_msgs/Glass), all panes. The safety map and the explorer treat them as walls
 
@@ -16,7 +17,7 @@ starts from the same place, facing the same way.
 import math
 from pathlib import Path
 
-from drone_msgs.msg import Glass
+from drone_msgs.msg import Floors, Glass
 from geometry_msgs.msg import Point, Pose, Vector3
 from interactive_markers import InteractiveMarkerServer, MenuHandler
 import rclpy
@@ -36,11 +37,16 @@ TOP = 2.2               # m, where the balls are: just above the walls that RViz
 
 
 def read_panes(path):
-    """Return the panes in a file as a list of ((x, y), (x, y)). No file means no panes."""
+    """
+    Return the panes in a file as a list of ((x, y, z), (x, y, z)). No file means no panes.
+
+    z is the height of the floor it stands on. Without one it is on the first floor.
+    """
     if not path.exists():
         return []
     panes = (yaml.safe_load(path.read_text()) or {}).get('panes') or []
-    return [tuple((float(x), float(y)) for x, y in pane) for pane in panes]
+    return [tuple((float(x), float(y), float(*z or [0.0])) for x, y, *z in pane)
+            for pane in panes]
 
 
 def write_panes(path, panes):
@@ -48,7 +54,7 @@ def write_panes(path, panes):
     path.parent.mkdir(parents=True, exist_ok=True)
     new = path.with_suffix('.new')
     rows = [[[round(v, 3) for v in end] for end in pane] for pane in panes]
-    new.write_text('# Glass on the map, in metres: the two ends of each pane.\n'
+    new.write_text('# Glass on the map, in metres: the ends of each pane, x, y and floor height.\n'
                    + yaml.safe_dump({'panes': rows}, default_flow_style=None))
     new.replace(path)
 
@@ -62,6 +68,7 @@ class GlassMarker(Node):
         self.ahead = self.declare_parameter('new_distance', 2.0).value
         self.panes = dict(enumerate(read_panes(self.path)))     # by number, which never changes
         self.next = len(self.panes)
+        self.level = 0.0            # of the floor the drone is on
 
         self.tf = Buffer()
         self.listener = TransformListener(self.tf, self)
@@ -70,6 +77,7 @@ class GlassMarker(Node):
         self.menu.insert('Delete this glass', callback=self.on_delete)
         kept = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = self.create_publisher(Glass, 'glass', kept)
+        self.create_subscription(Floors, 'floors', self.on_floors, kept)
         self.create_service(Trigger, 'add_glass', self.on_add)
         for number in self.panes:
             self.draw(number)
@@ -81,6 +89,9 @@ class GlassMarker(Node):
                 'up with the map: they only do if the drone starts from the same place.')
 
     # ---------- changes ----------
+    def on_floors(self, msg):
+        self.level = msg.levels[msg.number - 1]
+
     def on_add(self, _request, response):
         try:
             found = self.tf.lookup_transform('map', 'base_link', Time()).transform
@@ -91,7 +102,8 @@ class GlassMarker(Node):
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         x, y = t.x + self.ahead * math.cos(yaw), t.y + self.ahead * math.sin(yaw)
         across = -math.sin(yaw) * self.width / 2, math.cos(yaw) * self.width / 2
-        self.panes[self.next] = ((x + across[0], y + across[1]), (x - across[0], y - across[1]))
+        self.panes[self.next] = ((x + across[0], y + across[1], self.level),
+                                 (x - across[0], y - across[1], self.level))
         self.draw(self.next)
         self.next += 1
         self.changed()
@@ -107,7 +119,7 @@ class GlassMarker(Node):
         if number not in self.panes:
             return
         ends = list(self.panes[number])
-        ends[end] = (msg.pose.position.x, msg.pose.position.y)
+        ends[end] = (msg.pose.position.x, msg.pose.position.y, ends[end][2])
         self.panes[number] = tuple(ends)
         self.draw(number)
         self.changed()
@@ -129,18 +141,18 @@ class GlassMarker(Node):
         msg = Glass()
         msg.header.frame_id = 'map'
         msg.header.stamp = self.get_clock().now().to_msg()
-        for (ax, ay), (bx, by) in self.panes.values():
-            msg.starts.append(Point(x=ax, y=ay))
-            msg.ends.append(Point(x=bx, y=by))
+        for (ax, ay, az), (bx, by, bz) in self.panes.values():
+            msg.starts.append(Point(x=ax, y=ay, z=az))
+            msg.ends.append(Point(x=bx, y=by, z=bz))
         self.pub.publish(msg)
 
     # ---------- drawing ----------
     def draw(self, number):
         """Show a pane, with a ball to drag at each end."""
-        (ax, ay), (bx, by) = self.panes[number]
+        (ax, ay, level), (bx, by, _) = self.panes[number]
         turn = math.atan2(by - ay, bx - ax)
         middle = Pose()
-        middle.position = Point(x=(ax + bx) / 2, y=(ay + by) / 2, z=(BOTTOM + TOP) / 2)
+        middle.position = Point(x=(ax + bx) / 2, y=(ay + by) / 2, z=level + (BOTTOM + TOP) / 2)
         middle.orientation.z, middle.orientation.w = math.sin(turn / 2), math.cos(turn / 2)
         sheet = self.shape(Marker.CUBE, 0.5, math.dist((ax, ay), (bx, by)), 0.04, TOP - BOTTOM)
         pane = InteractiveMarker(name=f'pane {number}', scale=1.0, pose=middle)
@@ -152,7 +164,7 @@ class GlassMarker(Node):
 
         for i, (x, y) in enumerate(((ax, ay), (bx, by))):
             end = InteractiveMarker(name=f'end {number} {i}', scale=0.5)
-            end.pose.position = Point(x=x, y=y, z=TOP)
+            end.pose.position = Point(x=x, y=y, z=level + TOP)
             control = InteractiveMarkerControl(
                 name='move', interaction_mode=InteractiveMarkerControl.MOVE_PLANE,
                 always_visible=True, markers=[self.shape(Marker.SPHERE, 1.0, 0.25, 0.25, 0.25)])

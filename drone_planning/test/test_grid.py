@@ -42,3 +42,13 @@ def test_glass_off_the_map_does_no_harm():
     grid.add_glass(values, info(), pane((8.0, 8.0), (9.0, 8.0)))
     grid.add_glass(values, info(), None)
     assert not values.any()
+
+
+def test_glass_only_counts_on_its_own_floor():
+    values = np.zeros((40, 60), np.int8)
+    glass = pane((-1.0, 0.0), (2.0, 0.0))
+    grid.add_glass(values, info(), glass, level=2.7)
+    assert not values.any()
+    glass.starts[0].z = glass.ends[0].z = 2.6
+    grid.add_glass(values, info(), glass, level=2.7)
+    assert values.any()

@@ -3,13 +3,14 @@ A goal you can drag around in RViz, in 3D, and then click to fly there.
 
 In:   what you do with the handle in RViz, through the interactive_markers library
       safety_layers (drone_msgs/SafetyLayers), to colour it: can the drone go there?
+      floors (drone_msgs/Floors), for the height of each floor
       flying (std_msgs/Bool) and the map -> base_link transform. The handle appears next to the
       drone after takeoff
 Out:  goal_pose (geometry_msgs/PoseStamped), the same topic as the "2D Goal Pose" button, but with
       the height filled in
 
     the square around it   drag it across the map
-    the blue arrows        drag it up or down
+    the blue arrows        drag it up or down, also to another floor
     the blue ring          turn it to choose where the drone faces
     the ball               click it to fly there
 
@@ -18,7 +19,7 @@ Red is blocked, or not on the map yet.
 """
 import math
 
-from drone_msgs.msg import SafetyLayers
+from drone_msgs.msg import Floors, SafetyLayers
 from drone_planning.grid import Layers
 from drone_planning.safety import BLOCKED, HIDDEN, UNKNOWN
 from geometry_msgs.msg import Point, PoseStamped, Vector3
@@ -47,6 +48,12 @@ def state_of(layers, place):
     return UNSEEN if layers.cost[square] == HIDDEN else FREE
 
 
+def allowed_height(height, levels, lowest, highest):
+    """Return the closest height where the drone may fly, on any floor."""
+    return min((min(max(height, level + lowest), level + highest) for level in levels),
+               key=lambda allowed: abs(allowed - height))
+
+
 class GoalHandle(Node):
 
     def __init__(self):
@@ -54,6 +61,8 @@ class GoalHandle(Node):
         self.lowest = self.declare_parameter('lowest', 0.8).value
         self.highest = self.declare_parameter('highest', 2.0).value
         self.layers = None
+        self.levels = [0.0]
+        self.level = 0.0            # of the floor the drone is on
         self.pose = None            # of the handle. None while it is not shown
         self.state = None           # what it was last drawn as
         self.dragging = False
@@ -67,12 +76,20 @@ class GoalHandle(Node):
         kept = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.goal_pub = self.create_publisher(PoseStamped, 'goal_pose', 10)
         self.create_subscription(SafetyLayers, 'safety_layers', self.on_layers, kept)
+        self.create_subscription(Floors, 'floors', self.on_floors, kept)
         self.create_subscription(Bool, 'flying', self.on_flying, kept)
 
     # ---------- inputs ----------
     def on_flying(self, msg):
         if msg.data and self.pose is None:
             self.bring()
+
+    def on_floors(self, msg):
+        level = msg.levels[msg.number - 1]
+        moved = abs(level - self.level) > 1.0
+        self.levels, self.level = list(msg.levels), level
+        if moved and self.pose is not None and not self.dragging:
+            self.bring()            # come along to the other floor
 
     def on_layers(self, msg):
         self.layers = Layers(msg)
@@ -89,7 +106,8 @@ class GoalHandle(Node):
         elif kind == InteractiveMarkerFeedback.MOUSE_UP:
             self.dragging = False
             self.pose = msg.pose
-            self.pose.position.z = min(max(self.pose.position.z, self.lowest), self.highest)
+            self.pose.position.z = allowed_height(
+                self.pose.position.z, self.levels, self.lowest, self.highest)
             self.draw(moved=True)
 
     def on_fly(self, _msg):
@@ -115,7 +133,7 @@ class GoalHandle(Node):
         self.pose = PoseStamped().pose
         self.pose.position = Point(
             x=t.x + math.cos(yaw), y=t.y + math.sin(yaw),
-            z=min(max(t.z, self.lowest), self.highest))
+            z=allowed_height(t.z, [self.level], self.lowest, self.highest))
         self.pose.orientation.z, self.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         self.draw(moved=True)
 

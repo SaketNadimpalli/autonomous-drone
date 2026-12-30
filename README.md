@@ -32,10 +32,11 @@ This repo sits in the `src` folder of a ROS 2 workspace, next to `px4_msgs`:
     ├── drone_bringup/      launch files and settings
     ├── drone_description/  Gazebo models of the drone, and test worlds
     ├── drone_glass/        glass the sensors cannot see, marked by hand in RViz
+    ├── drone_floors/       which floor the drone is on, and the stairs between them
     ├── drone_exploration/  chooses where to fly next, to see the whole house
     ├── drone_msgs/         our own message types
     ├── drone_height/       the height, from the rangefinder
-    ├── drone_panel/        the Take off, Explore and Land buttons in RViz, in C++
+    ├── drone_panel/        the buttons in RViz, in C++
     ├── drone_planning/     the safety map, A* routes across it, and following them
     ├── drone_ui/           the goal you can drag in RViz
     ├── drone_slam/         feeds scans to SLAM, and finds the drone on its map
@@ -63,14 +64,15 @@ ros2 launch drone_bringup drone.launch.py              # everything; Ctrl+C stop
 ros2 run teleop_twist_keyboard teleop_twist_keyboard   # keyboard control, second terminal
 ```
 
-Take off, explore and land with the buttons in RViz: the **Drone** panel, on the left below the camera
-image. If you close it, get it back with Panels > Add New Panel > DronePanel.
+Take off, explore, use the stairs and land with the buttons in RViz: the **Drone** panel, on the left
+below the camera image. If you close it, get it back with Panels > Add New Panel > DronePanel.
 
 The same from a terminal:
 
 ```bash
 ros2 service call /takeoff std_srvs/srv/Trigger
 ros2 service call /explore std_srvs/srv/Trigger   # map the house by itself
+ros2 service call /use_stairs std_srvs/srv/Trigger   # to the other floor, see Stairs
 ros2 service call /land std_srvs/srv/Trigger
 ```
 
@@ -81,7 +83,8 @@ ros2 service call /land std_srvs/srv/Trigger
 | `drone.launch.py` | All modules. Switch any off, for example `control:=false` |
 | `sim.launch.py` | Gazebo, PX4, the XRCE-DDS agent, and the bridge for the clock and sensors |
 | `control.launch.py` | The PX4 adapter |
-| `slam.launch.py` | `slam_toolbox`, the scan filter and the scan matcher |
+| `slam.launch.py` | A `slam_toolbox` for each floor, the scan filter and the scan matcher |
+| `floors.launch.py` | The floor keeper, and the stairs you mark in RViz |
 | `height.launch.py` | The height tracker |
 | `voxels.launch.py` | The voxel mapper, for the 3D map |
 | `planning.launch.py` | The safety map, the route planner and the route follower |
@@ -96,6 +99,7 @@ ros2 service call /land std_srvs/srv/Trigger
 | `model` | `x500_explorer` | Drone model, from `drone_description` or PX4 |
 | `world` | `house` | Gazebo world, from `drone_description` or PX4. `default` is empty |
 | `gps` | `false` | Set `true` to fly with GPS. SLAM then only watches |
+| `max_floors` | `2` | Most floors it can map. Each has its own `slam_toolbox` |
 | `headless` | `false` | Run without the Gazebo window |
 | `use_sim_time` | `true` | Run on the Gazebo clock. Set `false` on a real drone |
 | `log_level` | `info` | `debug` prints every state, command and PX4 answer |
@@ -158,12 +162,8 @@ only its white frame, because real glass is nearly invisible to the lidar and de
 `drone_description/scripts/make_two_storey.py` writes the world. Change the sizes there, run it, and
 launch again.
 
-**The drone is not ready for this house yet:**
-
-- It cannot see the glass, so **mark it before you fly near it**. See [Glass](#glass).
-- It cannot be sent upstairs. Goals are limited to 0.8 to 2.0 m, and SLAM only maps one floor.
-- Flown up the stairs by hand, its height stays right to about 0.1 m. But halfway up its position
-  jumps by over 1 m for about a second.
+The drone cannot see the glass, so **mark it before you fly near it**: see [Glass](#glass). Mark the
+stairs too, to fly to the other floor: see [Stairs and floors](#stairs-and-floors).
 
 ### Checking the sensors
 
@@ -233,9 +233,12 @@ drifts more than this one, so the real drone will need its own number.
 `slam_toolbox` builds the map from the lidar, and uses it to correct the drone's position.
 
 ```
-/scan ─► scan_filter ─┬─► /scan_mapping ─► slam_toolbox ─► /map
-                      │                                      │
-                      └─► /scan_flying ─► scan_matcher ◄─────┘
+/scan ─► scan_filter ─┬─► /floor_1/scan_mapping ─► slam_toolbox ─► /floor_1/map ─┐
+                      ├─► /floor_2/scan_mapping ─► slam_toolbox ─► /floor_2/map ─┤
+                      │                                                          ▼
+                      │                                  /map ◄──────────── floor_keeper
+                      │                                                          │ /floors
+                      └─► /scan_flying ─► scan_matcher ◄─────────────────────────┘
                                                │
                                                ├─► map -> odom
                                                └─► /slam_pose ─► px4_adapter ─► PX4
@@ -245,12 +248,15 @@ drifts more than this one, so the real drone will need its own number.
   its first scan for good, and one from the ground spoiled the map.
 - Scans from above 1.5 m only help to find the position. They see the tops of doorways, which would
   be drawn as walls.
+- Each floor has its own `slam_toolbox` and map. `/map` is the one of the floor the drone is on.
 - `slam_toolbox` builds the map. It uses a scan about every 0.2 m of movement. Using far more
   scans broke the map.
 - `scan_matcher` (ours) fits every third scan onto that map, so the position is updated 10
   times a second, even when hovering. The maths is explained in `drone_slam/matching.py`.
 - It also sends `map -> odom`. `slam_toolbox` would let that go out of date when it gets no scans.
   If scans stop fitting the map for 1 s, it is not sent, and the drone stops and holds.
+- Between scans, the matcher follows the drone by PX4's speed, never by its position. PX4's position
+  jumps when it is corrected, and one wrong match would then push the next one further off.
 - `px4_adapter` carries that position forward between matches and passes it to PX4.
 - Settings are in `drone_bringup/config/slam.yaml`.
 
@@ -269,7 +275,7 @@ Every wall square in the maps from these SLAM flights was within 7.5 cm of somet
 - In a long plain corridor nothing shows how far along it the drone is. `scan_matcher` then
   sends nothing, rather than guess.
 
-Restarting the launch starts a new map.
+Restarting the launch starts new maps.
 
 ## Height
 
@@ -343,7 +349,7 @@ Pi 5. The maths is in `drone_voxels/voxels.py`, and settings are in
 ## Planning
 
 ```
-/map and /voxel_grid ─► safety_map ─► /safety_layers ─► planner ─► /path ─► follower
+/floors and /voxel_grid ─► safety_map ─► /safety_layers ─► planner ─► /path ─► follower
                                                            ▲                 │  ▲
                                                       /goal_pose             │  └─ /scan, /obstacles
                                                                              ▼
@@ -481,6 +487,53 @@ treats it as a wall, at every height.
 - Only move a pane while the drone is not close to it: the change counts as soon as you let go.
 - What the lidar sees through marked glass, such as the garden, is not explored.
 - The keyboard ignores glass, like all other obstacles.
+
+## Stairs and floors
+
+Each floor has its own map. You mark the stairs by hand, and they tell the drone where it may fly
+from one floor to the other, and how high the next floor is.
+
+1. Fly to where you can see the bottom of the stairs, and press **Add stairs** in the Drone panel. An
+   orange ramp appears in front of the drone.
+2. Drag the ball at the bottom to the middle of the **front of the first step**.
+3. Drag the ball at the top to the middle of the **edge where the last step ends**. Set its height
+   with its arrows: from floor to floor, not to the ceiling. 2.7 m to begin with.
+4. Check that the sides of the ramp line up with the sides of the stairs. If your stairs are not 1 m
+   wide, change `width` in `drone_bringup/config/floors.yaml`.
+5. Press **Use stairs** to fly to the other floor, and again to come back. Or right-click the ramp.
+
+Once both floors have a map, you can also fly from any room to a room on the other floor: drag the
+goal handle up or down to that floor and click it.
+
+```
+"Add stairs" and your drags ─► stairs_marker ─► /stairs ─┬─► safety_map: the way between floors
+                                    │                    └─► floor_keeper: how high each floor is
+                                    └─► ~/.ros/stairs_<world>.yaml
+```
+
+- **The lane.** `safety_map` puts the layers of all floors in one stack, with everything between two
+  floors blocked, except a narrow lane 1.2 m above the stairs. So A* plans across floors like
+  anywhere else (`drone_planning/lane.py`).
+- **In the lane it trusts you, not the safety map**, because the stairs leave the drone only 11 cm on
+  each side. It still stops for what the lidar or camera sees in the way. Try to be within 5 cm.
+- **The sides of the stairs count as walls**, and so does the edge above the first step upstairs. So
+  there is no need to mark a glass railing there. Other glass upstairs you mark as usual, while the
+  drone is upstairs: a pane belongs to the floor it was added on.
+- **Which floor** follows from the height (`drone_floors/floors.py`). Halfway up the drone is between
+  floors, where no map fits. There the scan matcher fits each scan onto the last few scans.
+- **The height** is corrected at the landings, because each step adds a small error to it.
+- **Explore stays on the floor it is on.** To see the whole house: Explore, Use stairs, Explore.
+- Stairs are saved for each `world`, but can come back 0.2 m off, just like glass. That is too much for
+  the lane. So **saved stairs are grey and not used until you have checked them**: drag an end into
+  place, or right-click the ramp and choose "They line up".
+- Always take off on the lowest floor. Going down below the first floor does not work.
+- Only straight stairs. For stairs with a turn, or a third floor, the parts are there (`max_floors`,
+  and more than one ramp), but this has not been tested.
+
+Tested in the two-storey house, with the stairs marked up to 5 cm off: up in 24 to 29 s and down in 22 s,
+at least 0.44 m from walls and railings with GPS off, and 0.41 m with GPS on. The position was at most
+0.10 m off, also when stopped six times on the way. It flew from an upstairs room to the living room with
+one goal.
 
 ## Exploring
 

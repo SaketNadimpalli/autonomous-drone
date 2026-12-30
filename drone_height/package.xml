@@ -7,6 +7,7 @@
   <maintainer email="saket.nadimpalla@gmail.com">saket</maintainer>
   <license>TODO: License declaration</license>
 
+  <exec_depend>drone_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>rclpy</exec_depend>

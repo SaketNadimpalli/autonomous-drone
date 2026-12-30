@@ -16,7 +16,8 @@ from launch_ros.substitutions import FindPackageShare
 MODULES = {
     'sim': 'Gazebo, PX4 and the XRCE-DDS agent',
     'control': 'the PX4 adapter',
-    'slam': 'slam_toolbox, which builds the map and corrects the position',
+    'slam': 'slam_toolbox, which builds the map of each floor, and the scan matcher',
+    'floors': 'the floor keeper and the stairs marker',
     'height': 'the height tracker, which uses the rangefinder',
     'voxels': 'the voxel mapper, which builds the 3D map',
     'glass': 'the glass marker, for glass you mark in RViz',

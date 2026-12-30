@@ -5,7 +5,11 @@ Every map square stores its distance to the nearest wall. Put the scan's points 
 if the position is right, they all land on walls and the distances are near zero. If not, the
 distances and their slopes say which way to move the scan. Repeat until it stops moving.
 (This is Gauss-Newton least squares on a distance field.)
+
+On the stairs there is no map that fits. There the last few scans are used as a small map of their
+own: RecentScans.
 """
+from collections import deque
 import math
 
 import numpy as np
@@ -44,6 +48,36 @@ class WallDistance:
         slope[inside, 0] = ((b - a) * (1 - v) + (e - d) * v) / self.resolution
         slope[inside, 1] = ((d - a) * (1 - u) + (e - b) * u) / self.resolution
         return distance, slope
+
+
+class RecentScans:
+    """A small map made of the last few scans, put where the drone was when it took them."""
+
+    def __init__(self, count=6, resolution=0.05):
+        self.scans = deque(maxlen=count)
+        self.resolution = resolution
+        self.walls = None           # worked out when needed
+
+    def add(self, points):
+        """Add a scan, as points on the map."""
+        self.scans.append(points)
+        self.walls = None
+
+    def restart(self, points):
+        """Forget the older scans, because everything looks different from here."""
+        self.scans.clear()
+        self.add(points)
+
+    def map(self):
+        """Return the WallDistance of these scans, or None if there are none."""
+        if self.walls is None and sum(map(len, self.scans)):
+            points = np.concatenate(self.scans)
+            corner = points.min(axis=0)
+            c, r = ((points - corner) / self.resolution).astype(int).T
+            grid = np.zeros((r.max() + 1, c.max() + 1), np.int8)
+            grid[r, c] = 100
+            self.walls = WallDistance(grid, self.resolution, *corner)
+        return self.walls
 
 
 def place(points, pose):

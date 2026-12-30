@@ -1,12 +1,12 @@
-// The buttons in RViz: take off, explore, land and add glass.
+// The buttons in RViz: take off, explore, use the stairs and land, and add glass or stairs.
 //
 // Each button calls the service with the same name as the command would, and the line under the
 // buttons shows the answer. RViz panels have to be written in C++, so this is the only package
 // here that is not in Python.
 //
-// Out:  takeoff, explore, land and add_glass (std_srvs/Trigger)
-// In:   flying (std_msgs/Bool), so that Explore can only be pressed in flight, and Take off
-//       only on the ground
+// Out:  takeoff, explore, use_stairs, land, add_glass and add_stairs (std_srvs/Trigger)
+// In:   flying (std_msgs/Bool), so that Explore and Use stairs can only be pressed in flight, and
+//       Take off only on the ground
 #pragma once
 
 #include <map>
@@ -47,8 +47,8 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr flying_sub_;
   QPushButton * takeoff_;
   QPushButton * explore_;
+  QPushButton * use_stairs_;
   QPushButton * land_;
-  QPushButton * glass_;
   QLabel * answer_;
 };
 

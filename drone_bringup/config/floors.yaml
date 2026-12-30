@@ -1,0 +1,8 @@
+# Settings for drone_floors.
+stairs_marker:
+  ros__parameters:
+    width: 1.0           # m, of your stairs. The ramp is drawn this wide, and its sides are walls
+    new_length: 3.0      # m, of new stairs, seen from above. Drag them to the real length
+    new_rise: 2.7        # m from floor to floor, for new stairs
+    landing: 0.7         # m to fly on past both ends, clear of the steps and any railing
+    usual_height: 1.2    # m above the floor, the same as in planning.yaml

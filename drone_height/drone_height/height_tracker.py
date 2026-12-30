@@ -4,10 +4,13 @@ Work out the drone's height from the rangefinder. The maths is in track.py.
 In:   range (sensor_msgs/LaserScan with one beam), the distance down
       odom (nav_msgs/Odometry), for the vertical speed and the tilt
       flying (std_msgs/Bool)
+      stairs (drone_msgs/Stairs) and the map -> base_link transform, to know when it is over marked
+      stairs or their landings. It works without them too
       the base_link -> lidar_sensor_link transform, for where the rangefinder is
 Out:  height (geometry_msgs/PointStamped), z is the height of base_link in the odom frame.
       px4_adapter passes it on to PX4
 """
+from drone_msgs.msg import Stairs
 from geometry_msgs.msg import PointStamped
 from nav_msgs.msg import Odometry
 import rclpy
@@ -19,7 +22,7 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from drone_height.track import HeightTrack
+from drone_height.track import HeightTrack, zone
 
 STILL = 0.02            # m, the distance down changes less than this while standing
 STANDING = 1.0          # s of that before it counts as standing on something
@@ -47,6 +50,7 @@ class HeightTracker(Node):
             self.declare_parameter('gain', 0.3).value)
         self.odom = None
         self.flying = False
+        self.stairs = None
         self.mount = None           # where the rangefinder is, and which way it points
         self.still = None           # (since when, distance) while the distance stays the same
 
@@ -55,11 +59,15 @@ class HeightTracker(Node):
         self.pub = self.create_publisher(PointStamped, 'height', 10)
         self.create_subscription(LaserScan, 'range', self.on_range, qos_profile_sensor_data)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
-        self.create_subscription(Bool, 'flying', self.on_flying, QoSProfile(
-            depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        kept = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(Bool, 'flying', self.on_flying, kept)
+        self.create_subscription(Stairs, 'stairs', self.on_stairs, kept)
 
     def on_flying(self, msg):
         self.flying = msg.data
+
+    def on_stairs(self, msg):
+        self.stairs = msg
 
     def on_odom(self, msg):
         self.odom = msg
@@ -81,8 +89,9 @@ class HeightTracker(Node):
         else:
             v = self.odom.twist.twist.linear
             before = self.track.surface
-            self.track.update(time, distance, turn(q, (v.x, v.y, v.z))[2])
-            if self.track.surface != before:
+            self.track.update(time, distance, turn(q, (v.x, v.y, v.z))[2],
+                              self.what_is_below())
+            if abs(self.track.surface - before) > 0.05:
                 level = self.track.surface - self.track.floor
                 self.get_logger().info(
                     f'Over something {level:.2f} m high.' if level else 'Over the floor.')
@@ -92,6 +101,18 @@ class HeightTracker(Node):
             height.header.frame_id = 'odom'
             height.point.z = self.track.height
             self.pub.publish(height)
+
+    def what_is_below(self):
+        """Return what zone() says about where the drone is, or None without marked stairs."""
+        if self.stairs is None or not self.stairs.feet:
+            return None
+        try:
+            place = self.tf.lookup_transform('map', 'base_link', Time()).transform.translation
+        except TransformException:
+            return None
+        found = (zone((a.x, a.y, a.z), (b.x, b.y, b.z), self.stairs.landing, (place.x, place.y))
+                 for a, b in zip(self.stairs.feet, self.stairs.heads))
+        return next((below for below in found if below is not None), None)
 
     def is_standing(self, time, distance):
         """Return True if the drone has not been flying or moving up or down for a while."""

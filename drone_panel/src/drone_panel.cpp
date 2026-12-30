@@ -12,20 +12,24 @@ namespace drone_panel
 DronePanel::DronePanel(QWidget * parent)
 : rviz_common::Panel(parent)
 {
-  auto row = new QHBoxLayout;
+  auto fly = new QHBoxLayout;
+  auto mark = new QHBoxLayout;
   takeoff_ = add_button("Take off", "takeoff");
   explore_ = add_button("Explore", "explore");
+  use_stairs_ = add_button("Use stairs", "use_stairs");
   land_ = add_button("Land", "land");
-  glass_ = add_button("Add glass", "add_glass");
-  for (auto button : {takeoff_, explore_, land_, glass_}) {
-    row->addWidget(button);
+  for (auto button : {takeoff_, explore_, use_stairs_, land_}) {
+    fly->addWidget(button);
   }
+  mark->addWidget(add_button("Add glass", "add_glass"));
+  mark->addWidget(add_button("Add stairs", "add_stairs"));
   answer_ = new QLabel("Waiting for the drone.");
   answer_->setObjectName("answer");
   answer_->setWordWrap(true);
 
   auto column = new QVBoxLayout(this);
-  column->addLayout(row);
+  column->addLayout(fly);
+  column->addLayout(mark);
   column->addWidget(answer_);
   set_flying(false);
 }
@@ -47,7 +51,9 @@ void DronePanel::onInitialize()
 void DronePanel::connect_to(rclcpp::Node::SharedPtr node)
 {
   node_ = node;
-  for (const std::string service : {"takeoff", "explore", "land", "add_glass"}) {
+  for (const std::string service :
+    {"takeoff", "explore", "use_stairs", "land", "add_glass", "add_stairs"})
+  {
     clients_[service] = node_->create_client<Trigger>(service);
   }
   // Transient local: RViz may start after the drone last said if it is flying.
@@ -64,6 +70,7 @@ void DronePanel::set_flying(bool flying)
   // Land always works, because "flying" only starts once the takeoff is finished.
   takeoff_->setEnabled(!flying);
   explore_->setEnabled(flying);
+  use_stairs_->setEnabled(flying);
 }
 
 void DronePanel::call(const std::string & service)

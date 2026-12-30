@@ -4,6 +4,48 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-30: Two floors, and flying the stairs
+
+**Goal:** a map for each floor, and flying from one to the other by itself.
+
+**Fix:**
+- Each floor has its own `slam_toolbox`. A floor keeper works out from the height which floor the drone
+  is on, and passes on the right map.
+- You mark the stairs in RViz, like glass. That gives a narrow lane which joins the safety maps of both
+  floors, so A* simply plans from any room to any other.
+- Halfway up, where no floor's map fits, each scan is fitted onto the last few scans.
+
+**Result:**
+
+| Test | Result |
+|---|---|
+| Up, and back down | 24 to 29 s, and 22 s. At least 0.44 m from walls and railings |
+| Position on the stairs | At most 0.10 m off, also with six stops on the way (3 flights). It jumped over 1 m before |
+| Up and down with GPS on | Works, 0.41 m from the wall at the closest |
+| Stopping halfway for 15 s | Stayed there, then flew on |
+| Explore upstairs | 71 m2 of floor in 178 s |
+| From an upstairs room to the living room | 37 s, with one goal |
+| Landing and taking off upstairs | Works, and it still found its way down |
+
+**Went wrong:**
+- It fell once. One scan was matched 1 m off. PX4 jumped to that position, the matcher took the jump for
+  real movement, and so its next match was another metre off, and so on. Now the matcher adds up PX4's
+  speed instead of using its position, and a match further away than the drone can have flown is not
+  used.
+- It cut the corner at the top, and passed the end of the glass railing at 0.31 m, less than a propeller
+  reaches. Now the sides of marked stairs count as walls.
+- It got stuck under a ceiling, because flying a few cm too high already counted as "in the way".
+  Stopping now needs less room than planning.
+- One flight came back with its height 0.26 m off. Each step adds a small error, and then it took the
+  first step for the floor. Now the landings of marked stairs, which are floor for certain, correct it.
+- My own check was wrong. It took the height of the drone's feet for that of its middle, so every
+  distance above something was 0.24 m too small, and every one below too large.
+
+**Still open:** at 2.0 m the drone is only 7 to 12 cm from a 2.5 m ceiling. Explore stays on one floor.
+And the stairs have to be marked within about 5 cm, by hand.
+
+**Learned:** never feed a corrected position back in as if it were a measurement.
+
 ## 2026-12-30: Glass, marked by hand (`f4b50c7`)
 
 **Goal:** stop flying into glass the sensors cannot see.
@@ -13,7 +55,7 @@ The safety map and the explorer treat it as a wall. The panes are saved for each
 
 **Result:** a goal in the garden is refused, where the drone crashed before. Explore stayed at least
 0.5 m from all glass and finished the ground floor. With the panes moved 0.2 m on purpose it was still
-0.56 m, and 71 m2 of floor. It flew over the table with only 0.13 m to spare.
+0.56 m, and 71 m2 of floor. It passed 0.37 m above the table.
 
 **Went wrong:**
 - Saved panes lined up within 2 cm after the first restart, but were about 0.2 m off after another. The

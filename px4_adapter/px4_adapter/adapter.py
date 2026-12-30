@@ -104,6 +104,7 @@ class Px4Adapter(Node):
         self.last_request = 0.0
         self.releasing = False    # True while moving a disarmed PX4 out of offboard
         self.home = (0.0, 0.0, 0.0)
+        self.ground = -math.inf   # the lowest place it took off from, in PX4's z
         self.target_z = 0.0
         self.target_yaw = 0.0
         self.hold = None          # north and east of the spot to stay at, when not told to move
@@ -271,6 +272,8 @@ class Px4Adapter(Node):
         if self.state != State.IDLE or self.armed():
             return self.reply(response, False, 'Already armed or flying.')
         self.home = (self.pos.x, self.pos.y, self.pos.z)
+        # Down is positive. After a landing upstairs, it must still be able to fly down again.
+        self.ground = max(self.pos.z, self.ground)
         self.target_z = self.pos.z - self.takeoff_height
         self.target_yaw = self.pos.heading
         self.engaged = False
@@ -364,7 +367,7 @@ class Px4Adapter(Node):
 
         climb = clamp(cmd.linear.z, -self.max_climb, self.max_climb)
         self.target_z = clamp(self.target_z - climb * DT,
-                              self.home[2] - self.max_height, self.home[2] - self.min_height)
+                              self.ground - self.max_height, self.ground - self.min_height)
         # ROS yaw is anticlockwise-positive, NED yaw is clockwise-positive.
         yaw = self.target_yaw - clamp(cmd.angular.z, -self.max_yaw_rate, self.max_yaw_rate) * DT
         self.target_yaw = math.atan2(math.sin(yaw), math.cos(yaw))

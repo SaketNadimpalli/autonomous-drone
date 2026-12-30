@@ -1,9 +1,10 @@
 """
 Plan a route from the drone to a goal. The maths is in astar.py.
 
-In:   safety_layers (drone_msgs/SafetyLayers), where it can fly at each height
+In:   safety_layers (drone_msgs/SafetyLayers), where it can fly at each height, on all floors
+      floors (drone_msgs/Floors), for the floor the drone is on
       goal_pose (geometry_msgs/PoseStamped). RViz's "2D Goal Pose" button has no height and
-      sends 0, which means the click_height setting
+      sends 0, which means the click_height setting, above the floor the drone is on
       flying (std_msgs/Bool) and cmd_vel (geometry_msgs/Twist): landing, or a person taking over,
       drops the goal
       the map -> base_link transform
@@ -24,7 +25,7 @@ Every new set of safety maps brings a new route, so it adapts as the drone sees 
 import math
 import time
 
-from drone_msgs.msg import SafetyLayers
+from drone_msgs.msg import Floors, SafetyLayers
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Path
 import numpy as np
@@ -62,6 +63,7 @@ class Planner(Node):
         self.clearance = self.declare_parameter('clearance', 0.44).value
         self.body = self.declare_parameter('drone_reach', 0.34).value
         self.map = None
+        self.level = 0.0            # of the floor the drone is on
         self.flying = False
         self.look = None            # where to look from, as a goal, while going there
         self.look_began = 0.0
@@ -77,6 +79,7 @@ class Planner(Node):
         self.pub = self.create_publisher(Path, 'path', qos)
         self.goal_pub = self.create_publisher(PoseStamped, 'goal', 10)
         self.create_subscription(SafetyLayers, 'safety_layers', self.on_map, qos)
+        self.create_subscription(Floors, 'floors', self.on_floors, qos)
         self.create_subscription(PoseStamped, 'goal_pose', self.on_goal, 10)
         self.create_subscription(Bool, 'flying', self.on_flying, qos)
         self.create_subscription(Twist, 'cmd_vel', self.on_person, 10)
@@ -89,13 +92,16 @@ class Planner(Node):
         if self.goal is not None:
             self.plan()
 
+    def on_floors(self, msg):
+        self.level = msg.levels[msg.number - 1]
+
     def on_goal(self, msg):
         if msg.header.frame_id != 'map':
             self.get_logger().error(
                 f'Goals must be in the map frame, not "{msg.header.frame_id}".')
             return
         if msg.pose.position.z == 0.0:
-            msg.pose.position.z = self.get_parameter('click_height').value
+            msg.pose.position.z = self.level + self.get_parameter('click_height').value
         if msg.header.stamp.sec == msg.header.stamp.nanosec == 0:
             msg.header.stamp = self.get_clock().now().to_msg()
         if not self.flying:
@@ -206,9 +212,11 @@ class Planner(Node):
             return [], f'the goal must be {layers.lowest:.1f} to {top:.1f} m high.'
         goal = layers.square(target)
         if goal is None or layers.cost[goal] == UNKNOWN:
-            return [], 'the drone has not seen the goal yet.'
+            return [], ('the drone has not seen the goal yet. If it is on another floor, take the '
+                        'stairs first.')
         if layers.cost[goal] == BLOCKED:
-            return [], 'the goal is too close to a wall or to an unseen place.'
+            return [], ('the goal is too close to a wall or to an unseen place, or is between '
+                        'two floors.')
         # Close to a wall the drone sits in a blocked square. Leave by the nearest free one.
         start = nearest_free(price, layers.exact_square(drone), self.escape / size, layers.rise)
         if start is None:

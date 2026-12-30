@@ -8,6 +8,7 @@ from scipy.ndimage import distance_transform_edt
 from sensor_msgs.msg import PointCloud2, PointField
 
 GLASS_MARGIN = 0.2      # m that marked glass may be off, in any direction
+SAME_FLOOR = 0.5        # m in height, things closer than this are on the same floor
 
 
 def values(msg):
@@ -56,9 +57,11 @@ def wall_squares(info, start, end, extra=0.0):
     return found[((found >= 0) & (found < (info.height, info.width))).all(axis=1)]
 
 
-def add_glass(values, info, glass):
+def add_glass(values, info, glass, level=0.0):
     """
-    Mark every pane of a drone_msgs/Glass message as a wall on a map. None means no glass.
+    Mark a drone_msgs/Glass message as walls on the map of one floor. None means no glass.
+
+    level is how high that floor is. Panes on other floors are left out.
 
     The wall is thicker and longer than the pane, because a pane can be some way off: it is placed
     by hand, and a saved one moves along with where the map started.
@@ -67,6 +70,8 @@ def add_glass(values, info, glass):
         return
     clear = np.ones(values.shape, bool)
     for a, b in zip(glass.starts, glass.ends):
+        if abs(a.z - level) > SAME_FLOOR:
+            continue
         found = wall_squares(info, (a.x, a.y), (b.x, b.y), extra=GLASS_MARGIN)
         clear[tuple(found.T)] = False
     if not clear.all():

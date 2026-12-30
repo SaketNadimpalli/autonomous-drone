@@ -5,8 +5,8 @@ In:   camera/depth_image (sensor_msgs/Image) and camera/camera_info (sensor_msgs
       flying (std_msgs/Bool). It only maps in flight, as the height is reset during takeoff
       the map -> camera_optical_link transform, for where each image was taken
 Out:  voxel_grid (drone_msgs/VoxelGrid), every solid and free voxel, for planning
-      voxels (sensor_msgs/PointCloud2), the middle of every solid voxel, for RViz. Those high
-      above the drone are left out, or else the ceiling would hide everything
+      voxels (sensor_msgs/PointCloud2), the middle of every solid voxel, for RViz. Those far
+      above or below the drone are left out, or else the ceiling would hide everything
 """
 from array import array
 from collections import deque
@@ -44,6 +44,7 @@ class VoxelMapper(Node):
             self.declare_parameter('nearest', 0.25).value,
             self.declare_parameter('farthest', 4.0).value)
         self.show_above = self.declare_parameter('show_above', 0.9).value
+        self.show_below = self.declare_parameter('show_below', 2.3).value
         self.lens = None
         self.flying = False
         self.images = deque(maxlen=10)      # waiting for their transform
@@ -113,7 +114,8 @@ class VoxelMapper(Node):
         points = self.grid.solid()
         height = self.height()
         if height is not None:
-            points = points[points[:, 2] < height + self.show_above]
+            points = points[(points[:, 2] < height + self.show_above)
+                            & (points[:, 2] > height - self.show_below)]
         msg = PointCloud2()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'map'

@@ -8,8 +8,10 @@ find_package(rosidl_default_generators REQUIRED)
 find_package(std_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
+  msg/Floors.msg
   msg/Glass.msg
   msg/SafetyLayers.msg
+  msg/Stairs.msg
   msg/VoxelGrid.msg
   DEPENDENCIES geometry_msgs nav_msgs std_msgs
 )

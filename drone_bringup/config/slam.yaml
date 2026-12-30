@@ -19,7 +19,7 @@ slam_toolbox:
     map_frame: map
     odom_frame: odom
     base_frame: base_footprint    # flat: SLAM works in 2D and must not see tilt or height
-    scan_topic: /scan_mapping     # from scan_filter: only scans taken near the usual height
+    # The launch file sets scan_topic: each floor has its own slam_toolbox, with its own scans
 
     # Our scan_matcher sends map -> odom instead. slam_toolbox would let it go out of date whenever
     # the drone is too high to map.

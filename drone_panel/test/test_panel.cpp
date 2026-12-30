@@ -25,7 +25,7 @@ protected:
 
   void start_services()
   {
-    for (const std::string name : {"takeoff", "explore", "land", "add_glass"}) {
+    for (const std::string name : {"takeoff", "explore", "land", "add_glass", "use_stairs", "add_stairs"}) {
       services.push_back(
         node->create_service<Trigger>(
           name, [this, name](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr answer) {
@@ -85,7 +85,10 @@ TEST_F(PanelTest, EachButtonCallsItsOwnService)
   EXPECT_EQ(answer(), "answer to explore");
   press("land");
   press("add_glass");
-  EXPECT_EQ(called, (std::vector<std::string>{"takeoff", "explore", "land", "add_glass"}));
+  press("use_stairs");
+  press("add_stairs");
+  EXPECT_EQ(called, (std::vector<std::string>{"takeoff", "explore", "land", "add_glass",
+      "use_stairs", "add_stairs"}));
 }
 
 TEST_F(PanelTest, ButtonsFollowTheDrone)

@@ -1,7 +1,7 @@
 """Check scan matching in a made-up room, where the right answer is known."""
 import math
 
-from drone_slam.matching import match, WallDistance
+from drone_slam.matching import match, place, RecentScans, WallDistance
 import numpy as np
 import pytest
 
@@ -45,3 +45,17 @@ def test_gives_up_in_a_corridor():
 def test_wrong_place_scores_badly():
     _, score = match(scan(4, 3, (1.5, 1.2, 0.0)), room(9, 7), (4.5, 3.5, 0.0))
     assert score < 0.5
+
+
+def test_follows_the_last_scans_without_a_map():
+    recent = RecentScans()
+    assert recent.map() is None
+    start = np.array([1.5, 1.2, 0.4])
+    recent.add(place(scan(4, 3, start), start))
+    for _ in range(3):                  # flying on, 15 cm at a time
+        true = start + (0.15, 0.1, 0.05)
+        pose, score = match(scan(4, 3, true), recent.map(), start)
+        assert score > 0.8
+        recent.add(place(scan(4, 3, true), pose))
+        start = true
+    assert pose == pytest.approx(true, abs=0.03)

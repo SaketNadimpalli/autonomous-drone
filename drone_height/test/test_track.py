@@ -2,7 +2,7 @@
 import math
 import random
 
-from drone_height.track import HeightTrack
+from drone_height.track import HeightTrack, STAIRS, zone
 import pytest
 
 DT = 0.02
@@ -80,3 +80,38 @@ def test_standing_still_follows_px4_slowly():
         track.rest(i * DT, 0.2, 0.35)
     assert track.height == pytest.approx(0.35, abs=0.005)
     assert track.height - track.floor == pytest.approx(0.2)
+
+
+FOOT, HEAD = (1.0, 0.0, 0.0), (1.0, 3.0, 2.7)
+
+
+def test_zones_of_the_stairs():
+    def at(x, y):
+        return zone(FOOT, HEAD, 0.7, (x, y))
+    assert at(1.0, 1.0) == at(1.1, 3.1) == at(1.0, -0.1) == STAIRS
+    assert at(1.0, -0.5) == 0.0
+    assert at(1.0, 3.5) == 2.7
+    assert at(1.5, 1.0) is None
+    assert at(1.0, 5.0) is None
+
+
+def test_a_landing_corrects_the_height():
+    track = HeightTrack()
+    track.rest(0.0, 0.2, 0.0)                   # parked, the floor is at -0.2
+    track.surface, track.height, time = -0.4, 1.0, 0.0      # really 1.2, after a missed step
+    for _ in range(200):
+        time += 0.02
+        before = track.height
+        track.update(time, 1.4, 0.0, below=0.0)
+        assert abs(track.height - before) < 0.005           # without a jump
+    assert track.height == pytest.approx(1.2, abs=0.01)
+
+
+def test_the_first_step_is_not_the_floor():
+    track = HeightTrack()
+    track.rest(0.0, 0.2, 0.0)
+    track.surface, track.height, time = 0.1, 1.2, 0.0
+    for _ in range(10):                         # a step that seems to be at -0.1
+        time += 0.02
+        track.update(time, 1.3, 0.0, below=STAIRS)
+    assert track.surface == pytest.approx(-0.1, abs=0.01)
