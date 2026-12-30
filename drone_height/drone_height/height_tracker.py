@@ -86,7 +86,7 @@ class HeightTracker(Node):
 
         if self.is_standing(time, distance):
             self.track.rest(time, distance, self.odom.pose.pose.position.z)
-        else:
+        elif self.track.height is not None:     # None until it has stood still once
             v = self.odom.twist.twist.linear
             before = self.track.surface
             self.track.update(time, distance, turn(q, (v.x, v.y, v.z))[2],

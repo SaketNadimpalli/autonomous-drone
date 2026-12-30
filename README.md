@@ -530,10 +530,16 @@ goal handle up or down to that floor and click it.
 - Only straight stairs. For stairs with a turn, or a third floor, the parts are there (`max_floors`,
   and more than one ramp), but this has not been tested.
 
-Tested in the two-storey house, with the stairs marked up to 5 cm off: up in 24 to 29 s and down in 22 s,
-at least 0.44 m from walls and railings with GPS off, and 0.41 m with GPS on. The position was at most
-0.10 m off, also when stopped six times on the way. It flew from an upstairs room to the living room with
-one goal.
+Tested in the two-storey house, with the stairs marked up to 5 cm off:
+
+| Flight | Up / down | Closest to a wall | Position error |
+|---|---|---|---|
+| Without stops | 26 s / 23 s | 0.44 m | 0.05 m |
+| Without stops, GPS on | 35 s / 16 s | 0.42 m | 0.04 m |
+| Stopped six times on the way (2 flights) | | 0.48 and **0.38 m** | 0.05 and **0.17 m** |
+
+The propellers reach 0.39 m, so **do not stop halfway without a reason**: between floors there is no map
+to correct the position with, and it can slip. The height was within 0.03 m at both ends with GPS off.
 
 ## Exploring
 
