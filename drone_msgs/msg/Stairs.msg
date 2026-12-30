@@ -6,5 +6,6 @@
 std_msgs/Header header
 geometry_msgs/Point[] feet
 geometry_msgs/Point[] heads
+uint8[] steps                       # how many steps each has, or 0 if that is not known
 float32 width                       # m, of the stairs. Their sides count as walls
 float32 landing                     # m, how far the lane goes on past both ends

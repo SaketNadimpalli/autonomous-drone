@@ -22,7 +22,7 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from drone_height.track import HeightTrack, zone
+from drone_height.track import HeightTrack, STAIRS, steps_below, zone
 
 STILL = 0.02            # m, the distance down changes less than this while standing
 STANDING = 1.0          # s of that before it counts as standing on something
@@ -82,7 +82,8 @@ class HeightTracker(Node):
         # The spot the beam hits, seen from base_link with the drone's tilt taken out.
         place, beam = self.mount
         q = self.odom.pose.pose.orientation
-        distance = -turn(q, [p + reading * b for p, b in zip(place, beam)])[2]
+        hit = turn(q, [p + reading * b for p, b in zip(place, beam)])
+        distance = -hit[2]
 
         if self.is_standing(time, distance):
             self.track.rest(time, distance, self.odom.pose.pose.position.z)
@@ -90,7 +91,7 @@ class HeightTracker(Node):
             v = self.odom.twist.twist.linear
             before = self.track.surface
             self.track.update(time, distance, turn(q, (v.x, v.y, v.z))[2],
-                              self.what_is_below())
+                              *self.what_is_below(hit))
             if abs(self.track.surface - before) > 0.05:
                 level = self.track.surface - self.track.floor
                 self.get_logger().info(
@@ -102,17 +103,27 @@ class HeightTracker(Node):
             height.point.z = self.track.height
             self.pub.publish(height)
 
-    def what_is_below(self):
-        """Return what zone() says about where the drone is, or None without marked stairs."""
+    def what_is_below(self, hit):
+        """
+        Return what zone() and steps_below() say about where the beam hits.
+
+        Without marked stairs that is nothing. hit is that spot, seen from the drone.
+        """
         if self.stairs is None or not self.stairs.feet:
-            return None
+            return None, ()
         try:
             place = self.tf.lookup_transform('map', 'base_link', Time()).transform.translation
         except TransformException:
-            return None
-        found = (zone((a.x, a.y, a.z), (b.x, b.y, b.z), self.stairs.landing, (place.x, place.y))
-                 for a, b in zip(self.stairs.feet, self.stairs.heads))
-        return next((below for below in found if below is not None), None)
+            return None, ()
+        spot = place.x + hit[0], place.y + hit[1]
+        for a, b, count in zip(self.stairs.feet, self.stairs.heads, self.stairs.steps):
+            foot, head = (a.x, a.y, a.z), (b.x, b.y, b.z)
+            below = zone(foot, head, self.stairs.landing, spot)
+            if below == STAIRS:
+                return below, steps_below(foot, head, count, spot)
+            if below is not None:
+                return below, ()
+        return None, ()
 
     def is_standing(self, time, distance):
         """Return True if the drone has not been flying or moving up or down for a while."""

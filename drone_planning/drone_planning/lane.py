@@ -28,6 +28,7 @@ from drone_planning.grid import SAME_FLOOR
 HALF_WIDTH = 0.06       # m to each side of the middle
 EXTRA = 0.08            # m longer at both ends, so that the squares at the very ends count too
 MIDDLE, SIDE = 50, 90   # cost of a square in the middle of the lane, and at its side
+BLOCKED = 100           # cost of a square that the drone may not enter
 
 
 class Lane:
@@ -65,6 +66,11 @@ class Lane:
         return ((np.abs(aside) < reach) & (along > -self.landing)
                 & (along < self.length + self.landing))
 
+    def facing(self, heading):
+        """Return the direction of the stairs, up or down, that is nearest to a heading."""
+        up = math.atan2(self.way[1], self.way[0])
+        return up if math.cos(heading - up) >= 0 else up + math.pi
+
     def in_the_way(self, places, radius):
         """
         Return which places on the lane or beside it a drone in the middle of it would touch.
@@ -98,3 +104,14 @@ class Lane:
         for layer, level in zip(cost, heights):
             use = np.abs(height - level) <= near
             layer.reshape(-1)[inside[use]] = price[use].astype(np.int8)
+        # Rise along the steps, not before them: the edge of the next floor hangs above the first
+        # few. So there is no way over the lane on the stairs, and it costs more just before them.
+        strip = np.abs(aside) <= self.width / 2
+        before = np.flatnonzero(strip & (along <= 0.0) & (along >= -self.landing - EXTRA))
+        stairs = np.flatnonzero(strip & (along > 0.0) & (along <= self.length))
+        lane = self.height(along[stairs])
+        for layer, level in zip(cost, heights):
+            if self.foot[2] + self.usual + near < level < self.head[2]:
+                here = layer.reshape(-1)[before]
+                layer.reshape(-1)[before] = np.where((here >= 0) & (here < SIDE), SIDE, here)
+                layer.reshape(-1)[stairs[level - lane > near]] = BLOCKED

@@ -21,7 +21,8 @@ the length of the stairs, and the map of the next floor ends that.
 
 Between scans the drone is followed by PX4's speed, never by its position. When PX4 jumps to a new
 position, that would look like real movement, and one wrong match would push the next one further.
-A match that is further away than the drone can have flown is not used either.
+A match that is further away than the drone can have flown is not used either. If that happens on a
+floor's map, the last few scans are tried instead: near the ceiling, the lidar sees the next floor.
 """
 from collections import deque
 import math
@@ -41,9 +42,10 @@ from drone_slam.matching import match, place, RecentScans, WallDistance
 
 TOO_OLD = 1.0       # s without a match before the position counts as lost
 BRIDGE = 0.5        # s that the odometry may bridge when everything in view changes
-MAP_JUMP = 0.4      # m that a match on a map may differ from what the speed says
-SCAN_JUMP = 0.03    # m, the same for a match on the last few scans, plus SPEED_OFF times the time
-SPEED_OFF = 0.3     # m/s that PX4's speed may be off
+MAP_JUMP = 0.08     # m that a match on a map may differ from what the speed says, plus MAP_DRIFT
+MAP_DRIFT = 0.05    # m for each second since the last match on a map
+SCAN_JUMP = 0.03    # m, the same for a match on the last few scans, plus SPEED_OFF
+SPEED_OFF = 0.3     # m for each second since the last match: PX4's speed may be off
 KEEP_EVERY = 0.3    # s between the scans that are kept while on a floor's map
 CHANGING = 0.8      # share of points that fit. Below this the view is changing: keep the scan
 
@@ -94,6 +96,7 @@ class ScanMatcher(Node):
         self.odom = deque(maxlen=50)
         self.last = None                # time, pose on the map and added-up pose of the last match
         self.last_try = -1e9
+        self.on_map = -1e9              # when a scan last fitted a floor's map
         self.correction = np.zeros(3)   # map -> odom: x, y and heading
         self.tf = TransformBroadcaster(self)
         self.pub = self.create_publisher(PoseStamped, 'slam_pose', 10)
@@ -151,12 +154,19 @@ class ScanMatcher(Node):
             return combine(self.last[1], combine(reverse(self.last[2]), track)), True
         return combine(self.correction, odom), False
 
+    def fit(self, points, walls, guess, most):
+        """Match a scan. The pose is None if it fits badly, or moves further than most."""
+        pose, score = match(points, walls, guess)
+        if (pose is not None
+                and (score < self.min_score or math.dist(pose[:2], guess[:2]) > most)):
+            pose = None
+        return pose, score
+
     def on_scan(self, msg):
         time = seconds(msg.header.stamp)
         if not self.odom or time - self.last_try < self.period - 0.005:
             return
-        walls = self.walls or self.recent.map()
-        if walls is None:
+        if self.walls is None and self.recent.map() is None:
             return                  # just after takeoff: SLAM has not made a map yet
         self.last_try = time
         _, odom, track = min(self.odom, key=lambda entry: abs(entry[0] - time))
@@ -168,13 +178,15 @@ class ScanMatcher(Node):
         every = np.column_stack([r * np.cos(angle), r * np.sin(angle)])
         points = every[::self.use_every][hit[::self.use_every]]
         every = every[hit]
-        pose, score = match(points, walls, guess)
-        if pose is not None and certain:
-            most = MAP_JUMP if self.walls is not None \
-                else SCAN_JUMP + SPEED_OFF * (time - self.last[0])
-            if math.dist(pose[:2], guess[:2]) > most:
-                pose = None
-        if pose is None or score < self.min_score:
+        pose, score, on_map = None, 0.0, False
+        if self.walls is not None:
+            most = MAP_JUMP + MAP_DRIFT * (time - self.on_map) if certain else math.inf
+            pose, score = self.fit(points, self.walls, guess, most)
+            on_map = pose is not None
+        if pose is None and self.last is not None and self.recent.map() is not None:
+            most = SCAN_JUMP + SPEED_OFF * (time - self.last[0])
+            pose, score = self.fit(points, self.recent.map(), guess, most)
+        if pose is None:
             if (self.walls is None and self.last is not None and time - self.last[0] < BRIDGE
                     and len(points)):
                 self.recent.restart(place(every, guess))    # the next scan has to fit this one
@@ -183,9 +195,11 @@ class ScanMatcher(Node):
                                    throttle_duration_sec=2.0)
             return
         # On the stairs, only keep a scan if it shows something new. Each one kept adds its error.
-        if (time - self.kept > KEEP_EVERY) if self.walls is not None else score < CHANGING:
+        if (time - self.kept > KEEP_EVERY) if on_map else score < CHANGING:
             self.recent.add(place(every, pose))
             self.kept = time
+        if on_map:
+            self.on_map = time
         self.last = (time, pose, track)
         self.correction = combine(pose, reverse(odom))
         out = PoseStamped()

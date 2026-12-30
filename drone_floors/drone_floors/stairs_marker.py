@@ -1,34 +1,35 @@
 """
-Mark stairs by hand in RViz, and fly along them.
+Mark stairs in RViz, and fly along them. You put a ramp roughly there, and it finds the steps.
 
 In:   add_stairs (std_srvs/Trigger), the "Add stairs" button: puts new stairs in front of the drone
       use_stairs (std_srvs/Trigger), the "Use stairs" button: flies to the other floor
       what you do with the stairs in RViz, through the interactive_markers library
       floors (drone_msgs/Floors), for the floor the drone is on
+      voxel_grid (drone_msgs/VoxelGrid), the 3D map, to find the steps in. That is in steps.py
       the map -> base_link transform
 Out:  stairs (drone_msgs/Stairs). They tell the safety map where it may fly from floor to floor,
       and the floor keeper how high each floor is
       goal_pose (geometry_msgs/PoseStamped), the other end of the stairs
 
-    the ball at the bottom  drag it to the middle of the front of the first step
-    the ball at the top     drag it to the middle of the edge where the last step ends. Its arrows
-                            move it up or down: the height from floor to floor, not to the ceiling
+    the ball at each end    drag it, to put the ramp roughly over the stairs. Once it is let go,
+                            the ramp jumps onto the steps by itself
+    the arrows at the top   the height from floor to floor, not to the ceiling
     the ramp                right-click it to fly up or down, or to delete it
 
-The ramp is as wide as the stairs are set to be, so its sides should line up with the real ones.
-The drone keeps to the middle of it, and trusts you that nothing invisible is there. The sides
-count as walls, so there is no need to mark a glass railing along the stairs.
+A grey ramp is not used: its steps have not been found yet. It keeps trying while the drone looks
+around, and turns orange when they are. Saved stairs start grey too, because the map can be 0.2 m
+off from last time, and there is only 0.1 m of room at each side.
 
-The stairs are saved and read again at the next start, just like the glass. But they can then be
-0.2 m off, and there is only room for half of that. So saved stairs are grey, and are not used
-until you have looked: drag an end into place, or right-click the ramp and choose "They line up".
+For stairs that it cannot find, there is "Use it as drawn" in the menu. Then the drone trusts you.
+The sides count as walls, so there is no need to mark a glass railing along the stairs.
 """
 import math
 from pathlib import Path
 
-from drone_msgs.msg import Floors, Stairs
+from drone_msgs.msg import Floors, Stairs, VoxelGrid
 from geometry_msgs.msg import Point, PoseStamped, Vector3
 from interactive_markers import InteractiveMarkerServer, MenuHandler
+import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -40,9 +41,15 @@ from visualization_msgs.msg import (
     InteractiveMarker, InteractiveMarkerControl, InteractiveMarkerFeedback, Marker)
 import yaml
 
+from drone_floors.steps import find_steps
+
 ORANGE = 1.0, 0.6, 0.1
-GREY = 0.6, 0.6, 0.6     # saved ones that nobody has checked yet
-CHECK = 'Drag the grey stairs into place, or right-click them and choose "They line up".'
+GREY = 0.6, 0.6, 0.6     # its steps have not been found yet
+HELP = 'Turn the drone so that it sees the stairs, or drag the ramp roughly over them.'
+LIFT = 0.15             # m that the ramp is drawn above the steps, or the 3D map would hide it
+POLE = 1.0              # m, the ball to drag is on a pole, for the same reason
+SAME_STAIRS = 2.0       # m, "Add stairs" this close to others moves those, instead of adding more
+NARROWER = 0.2          # m that the steps may look narrower than they are set to be
 FOOT, HEAD = 0, 1
 LEAST_RISE = 1.5        # m from floor to floor
 SAME = 0.5              # m, a floor's level and the end of the stairs may differ this much
@@ -73,6 +80,14 @@ def landing_spot(stairs, end, landing):
     return bx + landing * math.cos(heading), by + landing * math.sin(heading), heading
 
 
+def solid_points(msg):
+    """Return the middles of all solid cubes in a VoxelGrid message, as rows."""
+    shape = tuple(msg.shape)
+    solid = np.unpackbits(np.array(msg.solid, np.uint8), count=math.prod(shape)).reshape(shape)
+    return ((np.argwhere(solid) + 0.5) * msg.size
+            + (msg.corner.x, msg.corner.y, msg.corner.z))
+
+
 class StairsMarker(Node):
 
     def __init__(self):
@@ -85,7 +100,12 @@ class StairsMarker(Node):
         self.usual = self.declare_parameter('usual_height', 1.2).value
         self.stairs = dict(enumerate(read_stairs(self.path)))   # by number, which never changes
         self.next = len(self.stairs)
+        self.feet = self.declare_parameter('drone_below', 0.24).value
         self.checked = set()        # the numbers of the stairs that may be used
+        self.drawn = set()          # those that are used as drawn, without finding their steps
+        self.steps = {}             # how many steps each has, once found
+        self.why_not = {}           # why the steps of the others were not found
+        self.grid = None            # the newest 3D map
         self.floors = None
 
         self.tf = Buffer()
@@ -94,12 +114,13 @@ class StairsMarker(Node):
         self.menu = MenuHandler()
         self.menu.insert('Fly up', callback=lambda msg: self.fly(self.number_in(msg), HEAD))
         self.menu.insert('Fly down', callback=lambda msg: self.fly(self.number_in(msg), FOOT))
-        self.menu.insert('They line up', callback=self.on_check)
+        self.menu.insert('Use it as drawn', callback=self.on_as_drawn)
         self.menu.insert('Delete these stairs', callback=self.on_delete)
         kept = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = self.create_publisher(Stairs, 'stairs', kept)
         self.goal_pub = self.create_publisher(PoseStamped, 'goal_pose', 10)
         self.create_subscription(Floors, 'floors', self.on_floors, kept)
+        self.create_subscription(VoxelGrid, 'voxel_grid', self.on_grid, kept)
         self.create_service(Trigger, 'add_stairs', self.on_add)
         self.create_service(Trigger, 'use_stairs', self.on_use)
         for number in self.stairs:
@@ -108,7 +129,8 @@ class StairsMarker(Node):
         self.publish()
         if self.stairs:
             self.get_logger().warn(
-                f'{len(self.stairs)} stairs read from {self.path}, not used yet. {CHECK}')
+                f'{len(self.stairs)} stairs read from {self.path}. They are used once the drone '
+                'has seen their steps.')
 
     # ---------- flying ----------
     def on_floors(self, msg):
@@ -127,14 +149,17 @@ class StairsMarker(Node):
                     response.success = True
                     response.message = f'Flying {word} the stairs.'
                     return response
-        response.message = ('No stairs are marked on this floor. Press "Add stairs" first.'
-                            if self.checked == set(self.stairs) else CHECK)
+        waiting = [n for n in self.stairs if n not in self.checked]
+        response.message = (self.not_yet(waiting[0]) if waiting else
+                            'No stairs are marked on this floor. Press "Add stairs" first.')
         return response
 
     def fly(self, number, end):
         if number not in self.checked:
-            self.get_logger().warn(CHECK)
+            self.get_logger().warn(self.not_yet(number))
             return
+        if self.floors is not None and not self.floors.between:
+            self.line_up(number)        # the map may have moved a little since
         x, y, heading = landing_spot(self.stairs[number], end, self.landing)
         goal = PoseStamped()
         goal.header.frame_id = 'map'
@@ -145,6 +170,37 @@ class StairsMarker(Node):
         self.get_logger().info('Flying up the stairs.' if end == HEAD
                                else 'Flying down the stairs.')
         self.goal_pub.publish(goal)
+
+    # ---------- finding the steps ----------
+    def on_grid(self, msg):
+        self.grid = msg
+        for number in self.stairs:
+            if number not in self.checked:
+                self.line_up(number)
+
+    def line_up(self, number):
+        """Put the ramp on the steps in the 3D map. Return True if they were found."""
+        if self.grid is None or number in self.drawn:
+            return False
+        found = find_steps(solid_points(self.grid), self.grid.size, *self.stairs[number],
+                           self.width, self.feet)
+        if not isinstance(found, str) and found.width < self.width - NARROWER:
+            found = f'the steps look {found.width:.2f} m wide, but width is set to {self.width}.'
+        if isinstance(found, str):
+            self.why_not[number] = found
+            return False
+        if number not in self.checked:
+            self.get_logger().info(f'Found {found.count} steps. The ramp is on them now.')
+        self.checked.add(number)
+        self.steps[number] = found.count
+        self.stairs[number] = (tuple(float(v) for v in found.foot),
+                               tuple(float(v) for v in found.head))
+        self.draw(number)
+        self.changed()
+        return True
+
+    def not_yet(self, number):
+        return f'Not used yet: {self.why_not.get(number, "there is no 3D map yet.")} {HELP}'
 
     # ---------- changes ----------
     @staticmethod
@@ -165,13 +221,13 @@ class StairsMarker(Node):
         level = self.floors.levels[self.floors.number - 1]
         ends = [(t.x + away * math.cos(yaw), t.y + away * math.sin(yaw), z) for away, z in
                 ((1.0, level), (1.0 + self.length, level + self.rise))]
-        self.stairs[self.next] = tuple(ends)
-        self.checked.add(self.next)
-        self.draw(self.next)
-        self.next += 1
-        self.changed()
+        number = next((n for n, (foot, _) in self.stairs.items()
+                       if math.dist(foot, ends[FOOT]) < SAME_STAIRS), self.next)
+        self.next = max(self.next, number + 1)
+        self.place(number, ends)
         response.success = True
-        response.message = 'Stairs added. Drag the ball at each end into place.'
+        response.message = ('Stairs found. Check the orange ramp, then press "Use stairs".'
+                            if number in self.checked else self.not_yet(number))
         return response
 
     def on_drag(self, msg):
@@ -186,15 +242,25 @@ class StairsMarker(Node):
         if end == HEAD:
             z = max(p.z, ends[FOOT][2] + LEAST_RISE)
         ends[end] = (p.x, p.y, z)
-        self.stairs[number] = tuple(ends)
-        self.checked.add(number)
-        self.draw(number)
-        self.changed()
+        self.place(number, ends)
+        if number not in self.checked:
+            self.get_logger().warn(self.not_yet(number))
 
-    def on_check(self, msg):
+    def place(self, number, ends):
+        """Put stairs roughly somewhere, and then onto the steps there if those can be found."""
+        self.stairs[number] = tuple(ends)
+        self.steps.pop(number, None)
+        self.checked.discard(number)
+        self.drawn.discard(number)
+        if not self.line_up(number):
+            self.draw(number)
+            self.changed()
+
+    def on_as_drawn(self, msg):
         number = self.number_in(msg)
         if number in self.stairs:
             self.checked.add(number)
+            self.drawn.add(number)
             self.draw(number)
             self.changed()
 
@@ -203,6 +269,7 @@ class StairsMarker(Node):
         if self.stairs.pop(number, None) is None:
             return
         self.checked.discard(number)
+        self.drawn.discard(number)
         for name in (f'ramp {number}', f'end {number} 0', f'end {number} 1'):
             self.server.erase(name)
         self.changed()
@@ -216,18 +283,20 @@ class StairsMarker(Node):
         msg = Stairs(width=self.width, landing=self.landing)
         msg.header.frame_id = 'map'
         msg.header.stamp = self.get_clock().now().to_msg()
-        for foot, head in (self.stairs[number] for number in sorted(self.checked)):
+        for number in sorted(self.checked):
+            foot, head = self.stairs[number]
+            msg.steps.append(self.steps.get(number, 0))
             msg.feet.append(Point(x=foot[0], y=foot[1], z=foot[2]))
             msg.heads.append(Point(x=head[0], y=head[1], z=head[2]))
         self.pub.publish(msg)
 
     # ---------- drawing ----------
     def draw(self, number):
-        """Show the stairs as a ramp, with a ball to drag at each end."""
+        """Show the stairs as a ramp, with a ball on a pole to drag at each end."""
         foot, head = self.stairs[number]
         turn = math.atan2(head[1] - foot[1], head[0] - foot[0])
         aside = -math.sin(turn) * self.width / 2, math.cos(turn) * self.width / 2
-        a, b, c, d = (Point(x=x + side * aside[0], y=y + side * aside[1], z=z)
+        a, b, c, d = (Point(x=x + side * aside[0], y=y + side * aside[1], z=z + LIFT)
                       for (x, y, z), side in ((foot, 1), (foot, -1), (head, -1), (head, 1)))
         # Both sides, or else it cannot be seen from below.
         colour = ORANGE if number in self.checked else GREY
@@ -245,7 +314,13 @@ class StairsMarker(Node):
             end = InteractiveMarker(name=f'end {number} {i}', scale=0.6)
             end.pose.position = Point(x=x, y=y, z=z)
             across = self.control('move', InteractiveMarkerControl.MOVE_PLANE)
-            across.markers = [self.shape(Marker.SPHERE, colour, 1.0, 0.25)]
+            ball = self.shape(Marker.SPHERE, colour, 1.0, 0.25)
+            pole = self.shape(Marker.CYLINDER, colour, 1.0, 0.04)
+            label = self.shape(Marker.TEXT_VIEW_FACING, colour, 1.0, 0.2)
+            pole.scale.z, label.text = POLE, 'top' if i == HEAD else 'bottom'
+            ball.pose.position.z, pole.pose.position.z = POLE, POLE / 2
+            label.pose.position.z = POLE + 0.3
+            across.markers = [ball, pole, label]
             across.always_visible = True
             end.controls = [across]
             if i == HEAD:

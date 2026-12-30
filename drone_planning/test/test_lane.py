@@ -1,4 +1,6 @@
 """Check that the lane joins two floors, and only over the stairs."""
+import math
+
 from drone_planning.astar import find_route, joined, square_prices
 from drone_planning.lane import Lane
 from drone_planning.safety import BLOCKED
@@ -57,3 +59,29 @@ def test_only_what_it_would_touch_is_in_the_way():
     # A box on the stairs, the edge of the floor beside them, and a chair elsewhere.
     assert lane.in_the_way([(0.2, 1.0), (0.47, 1.0), (2.0, 1.0)], 0.39).tolist() == [
         True, False, True]
+
+
+def test_it_faces_along_the_stairs():
+    lane = Lane((0.0, 0.0, 0.0), (0.0, 3.0, 2.7), 1.0, 0.7, 1.2)
+    assert lane.facing(1.2) == pytest.approx(math.pi / 2)
+    assert math.sin(lane.facing(-1.2)) == pytest.approx(-1.0)
+
+
+def test_it_does_not_climb_before_the_stairs():
+    cost = np.zeros((len(HEIGHTS), 100, 40), np.int8)
+    Lane((1.0, 1.5, 0.0), (1.0, 4.0, 2.7), 1.0, 0.7, 1.2).paint(cost, HEIGHTS, places(100, 40))
+    row, column = 24, 20                        # 0.3 m before the first step
+    assert cost[(HEIGHTS > 1.5) & (HEIGHTS < 2.7)][:, row, column].min() == 90
+    assert cost[np.abs(HEIGHTS - 1.2) < 0.01][0, row, column] < 90
+    assert cost[:, 5, column].max() == 0        # further away nothing changes
+
+
+def test_it_does_not_fly_over_the_lane():
+    """The room is free up to 2 m, so it could climb there and fly level over the first steps."""
+    cost = np.zeros((len(HEIGHTS), 100, 40), np.int8)
+    lane = Lane((1.0, 1.5, 0.0), (1.0, 4.0, 2.7), 1.0, 0.7, 1.2)
+    lane.paint(cost, HEIGHTS, places(100, 40))
+    on_steps = 32                               # 0.1 m past the first step
+    assert cost[(HEIGHTS > 1.6) & (HEIGHTS < 2.7)][:, on_steps, 20].min() == 100
+    assert cost[np.abs(HEIGHTS - 1.2) < 0.01][0, on_steps, 20] < 100
+    assert cost[HEIGHTS > 2.7][:, on_steps, 20].max() == 0      # upstairs is not changed

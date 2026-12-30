@@ -4,6 +4,45 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-31: The drone finds the steps by itself (`HASH`)
+
+**Problem:** on the first flight by hand, the drone crashed on the stairs. The ramp was marked about 10 cm
+too far left, there are only 11 cm to spare on each side, and the ramp was hidden inside the steps.
+
+**Cause of the crash:** it stopped for "something is in the way", waited, and then turned on the spot to look
+around, as it does anywhere else. That turned a propeller into the railing.
+
+**Fix:**
+- The drone looks for the steps in the 3D map and puts the ramp on them. You only place it roughly.
+- On the stairs it never turns on the spot, and it climbs along the steps instead of before them.
+- The ramp is drawn above the steps. "Add stairs" moves the ramp instead of adding a second one.
+
+**Problem 2:** when it stopped halfway, the position sometimes jumped, and one test flight crashed.
+
+**Cause:** two faults together.
+- Over the edge of a step, the readings do not jump from one step to the next but slide there within a few
+  readings. Each one was close enough to be believed, so the height slid along, by a whole step (0.19 m).
+- With a height that was too low, the scan matcher still used the map of floor 1, while the lidar already saw
+  the edge of floor 2. It then accepted a match that was 0.35 m away.
+
+**Fix:**
+- A reading may correct the height by at most 0.2 m/s, and is compared with the known steps.
+- A match on a map may be at most 8 cm from where the speed says the drone is, plus 5 cm for each second
+  without a match. Otherwise the last few scans are used.
+
+**Problem 3:** without a stop it once passed 10 cm below the ceiling at the bottom. It climbed in the open room,
+and flew level over the first steps. Now there is no way over the lane.
+
+**Result:** six flights up and down with all of this, two of them with five stops of 6 s, and one with GPS. The
+ramp was placed 10 to 20 cm off and ended up within 3 cm. The drone stayed 0.43 m from everything (0.41 m with
+GPS), where the propellers reach 0.39 m. The height was at most 2 cm off (8 cm with GPS).
+
+**Open:** with GPS, the heading on the map was once 17 degrees off for a moment. PX4's own heading was fine.
+
+**Learned:** my first two fixes for the height passed their tests, but failed in the next flight, because I had
+guessed what the readings looked like. Replaying the readings of recorded flights showed the real cause, and
+tests a fix in seconds. In 72 replays the height was a step off 12 times before, and at most 3 cm off after.
+
 ## 2026-12-30: The height tracker crashed at every start (`c7f7df2`)
 
 **Problem:** the correction of the height at the landings, added last in the step below, made

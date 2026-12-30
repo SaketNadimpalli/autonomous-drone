@@ -56,7 +56,7 @@ def test_stairs_survive_a_restart(tmp_path):
     assert read_stairs(path) == stairs
 
 
-def test_saved_stairs_are_not_used_until_checked(tmp_path):
+def test_saved_stairs_are_not_used_until_seen(tmp_path):
     path = tmp_path / 'stairs.yaml'
     write_stairs(path, [((0.0, 0.0, 0.0), (0.0, 3.0, 2.7))])
     rclpy.init(args=['--ros-args', '-p', f'file:={path}'])
@@ -67,7 +67,7 @@ def test_saved_stairs_are_not_used_until_checked(tmp_path):
         node.publish()
         node.fly(0, HEAD)
         assert not sent[-1].feet and not goals
-        node.on_check(InteractiveMarkerFeedback(marker_name='ramp 0'))
+        node.on_as_drawn(InteractiveMarkerFeedback(marker_name='ramp 0'))
         node.fly(0, HEAD)
         assert len(sent[-1].feet) == 1
         assert goals[0].pose.position.z == pytest.approx(3.9)

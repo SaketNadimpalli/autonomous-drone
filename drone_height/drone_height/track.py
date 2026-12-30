@@ -10,8 +10,10 @@ remembers the level of the surface below, and:
 When the distance jumps, either the drone or the surface has changed. PX4's vertical speed
 settles which: a drone cannot move 75 cm in a fiftieth of a second, so it was the surface.
 
-Going up stairs, every step is a new surface and adds a small error. So the stairs that were marked
-by hand help: the landings at both ends are floor, at a height that is known.
+Going up stairs, every step is a new surface and adds a small error. Over the edge of a step it is
+worse: the readings jump between two steps. But if the steps have been found, the level of each one
+is known. So there, each reading is compared with the known steps right below. The landings at both
+ends are floor, at a height that is known too.
 
 Heights and levels are in metres, up, measured from PX4's own zero.
 """
@@ -20,6 +22,10 @@ import math
 STAIRS = 'stairs'
 EDGE = 0.15         # m past the last step where the landing begins
 ASIDE = 0.35        # m to each side of the middle that is surely landing
+NEAR_EDGE = 0.12    # m from the edge of a step where the beam may hit either side of it
+# m, a reading further from all steps below is not one of those. This must be less than half a
+# step, or a reading of one step could be taken for the next one.
+MOST_OFF = 0.08
 
 
 def zone(foot, head, landing, place):
@@ -45,15 +51,35 @@ def zone(foot, head, landing, place):
     return None
 
 
+def steps_below(foot, head, count, place):
+    """
+    Return the levels, above the first floor, that a beam may hit near a place on the stairs.
+
+    That is one level over the middle of a step, and two near an edge. count is the number of
+    steps, where the last step up is the one onto the next floor.
+    """
+    length = math.dist(foot[:2], head[:2])
+    if count < 2 or length == 0.0:
+        return []
+    deep, high = length / (count - 1), (head[2] - foot[2]) / count
+    along = ((place[0] - foot[0]) * (head[0] - foot[0])
+             + (place[1] - foot[1]) * (head[1] - foot[1])) / length
+    numbers = {min(max(math.floor((along + off) / deep) + 1, 0), count)
+               for off in (-NEAR_EDGE, NEAR_EDGE)}
+    return [foot[2] + number * high for number in sorted(numbers)]
+
+
 class HeightTrack:
 
-    def __init__(self, jump=0.12, confirm=3, gain=0.3, settle=10.0, furthest=0.4, shift=0.1):
+    def __init__(self, jump=0.12, confirm=3, gain=0.3, settle=10.0, furthest=0.4, shift=0.1,
+                 fastest=0.2):
         self.jump = jump            # m, a bigger change than this is a new surface
         self.confirm = confirm      # readings in a row before believing in a new surface
         self.gain = gain            # how much of each reading to use: 1 is all, noise included
         self.settle = settle        # s to follow PX4's height on the ground
         self.furthest = furthest    # m, a landing further off than this is on another floor
         self.shift = shift          # m/s, how fast the height is corrected over a landing
+        self.fastest = fastest      # m/s, how fast readings may correct the height
         self.height = None
         self.floor = None           # level of the surface the drone took off from
         self.surface = None         # level of the surface below now
@@ -79,11 +105,21 @@ class HeightTrack:
         self.time = time
         self.new = []
 
-    def update(self, time, distance, climb_rate, below=None):
+    def correct(self, off, step):
+        """
+        Move the height towards what a reading says, but only slowly.
+
+        Across an edge the readings may slide from one surface to the next. PX4's speed is only a
+        few cm/s off, so a faster change than that is the surface, not the drone.
+        """
+        most = self.fastest * step
+        self.height += min(max(self.gain * off, -most), most)
+
+    def update(self, time, distance, climb_rate, below=None, steps=()):
         """
         Use a new distance down, in m, and PX4's vertical speed, in m/s, up.
 
-        below is what zone() says about the place.
+        below is what zone() says about the place, and steps what steps_below() does.
         """
         if self.height is None or time <= self.time:
             return
@@ -95,9 +131,15 @@ class HeightTrack:
             if abs(off) < self.furthest:        # slowly, so that the drone does not jump
                 self.surface += min(max(off, -self.shift * step), self.shift * step)
         level = self.height - distance
+        if below == STAIRS and steps:
+            known = min((self.floor + step for step in steps), key=lambda one: abs(one - level))
+            if abs(known - level) < MOST_OFF:
+                self.surface, self.new = known, []
+                self.correct(known - level, step)
+                return
         if abs(level - self.surface) < self.jump:
             self.new = []
-            self.height += self.gain * (self.surface - level)
+            self.correct(self.surface - level, step)
             return
         # Not what was below before. Fly on by speed alone until a few readings agree.
         if self.new and abs(level - self.new[-1]) > self.jump / 2:

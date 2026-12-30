@@ -2,7 +2,7 @@
 import math
 import random
 
-from drone_height.track import HeightTrack, STAIRS, zone
+from drone_height.track import HeightTrack, STAIRS, steps_below, zone
 import pytest
 
 DT = 0.02
@@ -115,3 +115,53 @@ def test_the_first_step_is_not_the_floor():
         time += 0.02
         track.update(time, 1.3, 0.0, below=STAIRS)
     assert track.surface == pytest.approx(-0.1, abs=0.01)
+
+
+def test_steps_below():
+    foot, head = (0.0, 0.0, 0.0), (0.0, 3.25, 2.8)      # 14 steps of 0.25 m, 0.2 m high
+
+    def below(y):
+        return steps_below(foot, head, 14, (0.0, y))
+    assert below(0.125) == pytest.approx([0.2])
+    assert below(0.26) == pytest.approx([0.2, 0.4])
+    assert below(0.36) == pytest.approx([0.2, 0.4])
+    assert below(-0.13) == pytest.approx([0.0])
+    assert below(3.3) == pytest.approx([2.6, 2.8])
+    assert below(3.4) == pytest.approx([2.8])
+    assert steps_below(foot, head, 0, (0.0, 1.0)) == []
+
+
+def test_hovering_over_the_edge_of_a_step():
+    """The beam flips between two steps, while PX4's speed is 5 cm/s off."""
+    track = HeightTrack()
+    track.rest(0.0, 0.2, 0.0)                   # the floor is at -0.2
+    track.height, time = 1.6, 0.0
+    for i in range(1000):
+        time += DT
+        level = (0.4, 0.6)[i // 2 % 2]          # above the floor, so the drone is at 1.6
+        track.update(time, 1.8 - level, 0.05, STAIRS, [0.4, 0.6])
+        assert track.height == pytest.approx(1.6, abs=0.02)
+
+
+def test_the_step_next_to_the_expected_one():
+    """The position is a bit off, so it hits a step that was not expected."""
+    track = HeightTrack()
+    track.rest(0.0, 0.2, 0.0)
+    track.height, track.surface, time = 1.6, 0.6, 0.0
+    random.seed(2)
+    for _ in range(1000):
+        time += DT
+        track.update(time, 1.2 + random.gauss(0, 0.02), 0.0, STAIRS, [0.42])    # really 0.6
+        assert track.height == pytest.approx(1.6, abs=0.04)
+
+
+def test_readings_that_slide_from_one_step_to_the_next():
+    """Slowly crossing an edge, the readings slide over in 0.2 s. The drone does not move."""
+    track = HeightTrack()
+    track.rest(0.0, 0.2, 0.0)
+    track.height, track.surface = 1.6, 0.4              # above the floor, so it is at 1.6
+    for i in range(1, 200):
+        level = 0.4 + 0.2 * min(max((i - 50) / 10, 0.0), 1.0)
+        track.update(i * DT, 1.8 - level, 0.0, STAIRS, [0.4, 0.6])
+        assert track.height == pytest.approx(1.6, abs=0.04)
+    assert track.surface == pytest.approx(0.4)          # 0.6 above the floor, which is at -0.2

@@ -294,6 +294,9 @@ height = level of the surface + distance down to it
   move that much, the surface has changed, not the height. The terminal says, for example,
   `Over something 0.75 m high.`
 - Back over the floor it uses the floor's known level, so errors do not add up.
+- On marked stairs it knows how high every step is, and compares each reading with the step right below.
+- A reading corrects the height by at most 0.2 m/s. Over an edge the readings may slide from one step
+  to the next, and the height must not slide along.
 - Things lower than 0.12 m count as floor, so the drone rises or sinks with them a little.
 - It is only used without GPS, and once SLAM is running, because PX4 takes both in one message.
 
@@ -493,20 +496,21 @@ treats it as a wall, at every height.
 Each floor has its own map. You mark the stairs by hand, and they tell the drone where it may fly
 from one floor to the other, and how high the next floor is.
 
-1. Fly to where you can see the bottom of the stairs, and press **Add stairs** in the Drone panel. An
-   orange ramp appears in front of the drone.
-2. Drag the ball at the bottom to the middle of the **front of the first step**.
-3. Drag the ball at the top to the middle of the **edge where the last step ends**. Set its height
-   with its arrows: from floor to floor, not to the ceiling. 2.7 m to begin with.
-4. Check that the sides of the ramp line up with the sides of the stairs. If your stairs are not 1 m
-   wide, change `width` in `drone_bringup/config/floors.yaml`.
-5. Press **Use stairs** to fly to the other floor, and again to come back. Or right-click the ramp.
+1. Fly to where the camera sees the stairs, facing them, and press **Add stairs** in the Drone panel.
+   A ramp appears in front of the drone, with a ball on a pole at each end.
+2. **Orange** means that the drone has found the steps and put the ramp on them. You are done.
+3. **Grey** means that it has not. Turn the drone so that it sees the steps, or drag the two balls to
+   put the ramp roughly over them: 0.3 m off is fine. When you let go, the ramp jumps onto the steps.
+4. Press **Use stairs** to fly to the other floor, and again to come back. Or right-click the ramp.
+
+The drone needs the stairs to be as wide as `width` in `drone_bringup/config/floors.yaml` (1 m), and
+the next floor to be about `new_rise` (2.7 m) higher. The arrows at the top ball change that height.
 
 Once both floors have a map, you can also fly from any room to a room on the other floor: drag the
 goal handle up or down to that floor and click it.
 
 ```
-"Add stairs" and your drags ─► stairs_marker ─► /stairs ─┬─► safety_map: the way between floors
+"Add stairs", /voxel_grid  ─► stairs_marker ─► /stairs ─┬─► safety_map: the way between floors
                                     │                    └─► floor_keeper: how high each floor is
                                     └─► ~/.ros/stairs_<world>.yaml
 ```
@@ -514,32 +518,39 @@ goal handle up or down to that floor and click it.
 - **The lane.** `safety_map` puts the layers of all floors in one stack, with everything between two
   floors blocked, except a narrow lane 1.2 m above the stairs. So A* plans across floors like
   anywhere else (`drone_planning/lane.py`).
-- **In the lane it trusts you, not the safety map**, because the stairs leave the drone only 11 cm on
-  each side. It still stops for what the lidar or camera sees in the way. Try to be within 5 cm.
+- **Finding the steps** (`drone_floors/steps.py`). The front of each step is a small upright face in the
+  3D map. Those are evenly spaced, so two of them tell where all the others should be. The drone counts
+  how many really are there, and gets the direction from their sides.
+- **It climbs along the steps**, not before them, because the edge of the next floor hangs there.
+- **In the lane it trusts the marked stairs, not the safety map**, because they leave only 11 cm on each
+  side. It still stops for what the lidar or camera sees in the way, and never turns on the spot there.
+  If it cannot find the steps, "Use it as drawn" in the ramp's menu makes it trust you instead. Then the
+  ramp must be within 5 cm.
 - **The sides of the stairs count as walls**, and so does the edge above the first step upstairs. So
   there is no need to mark a glass railing there. Other glass upstairs you mark as usual, while the
   drone is upstairs: a pane belongs to the floor it was added on.
 - **Which floor** follows from the height (`drone_floors/floors.py`). Halfway up the drone is between
   floors, where no map fits. There the scan matcher fits each scan onto the last few scans.
-- **The height** is corrected at the landings, because each step adds a small error to it.
+- **The height** comes from the known height of the step below, so errors do not add up.
 - **Explore stays on the floor it is on.** To see the whole house: Explore, Use stairs, Explore.
-- Stairs are saved for each `world`, but can come back 0.2 m off, just like glass. That is too much for
-  the lane. So **saved stairs are grey and not used until you have checked them**: drag an end into
-  place, or right-click the ramp and choose "They line up".
+- Stairs are saved for each `world`. The map can be 0.2 m off from last time, so they start grey and
+  jump onto the steps once the drone sees them.
 - Always take off on the lowest floor. Going down below the first floor does not work.
 - Only straight stairs. For stairs with a turn, or a third floor, the parts are there (`max_floors`,
   and more than one ramp), but this has not been tested.
 
-Tested in the two-storey house, with the stairs marked up to 5 cm off:
+Tested in the two-storey house, with ramps placed 10 to 20 cm off, without GPS unless it says so:
 
-| Flight | Up / down | Closest to a wall | Position error |
-|---|---|---|---|
-| Without stops | 26 s / 23 s | 0.44 m | 0.05 m |
-| Without stops, GPS on | 35 s / 16 s | 0.42 m | 0.04 m |
-| Stopped six times on the way (2 flights) | | 0.48 and **0.38 m** | 0.05 and **0.17 m** |
+| | |
+|---|---|
+| Ramp, once on the steps | within 3 cm at the bottom of the stairs |
+| Up / down | 25 to 26 s / 21 to 22 s, without stops |
+| Stopping for 6 s, three times up and twice down | it holds its place, within 0.3 m along the stairs |
+| Closest to anything, from the drone's middle | 0.43 m, and the propellers reach 0.39 m |
+| Position and height error | at most 6 cm and 2 cm |
+| With GPS | 0.41 m, height at most 8 cm off. The heading on the map was once 17 degrees off for a moment |
 
-The propellers reach 0.39 m, so **do not stop halfway without a reason**: between floors there is no map
-to correct the position with, and it can slip. The height was within 0.03 m at both ends with GPS off.
+The heading with GPS is not solved yet.
 
 ## Exploring
 

@@ -6,6 +6,7 @@ In:   path (nav_msgs/Path), with heights, and goal (geometry_msgs/PoseStamped), 
       safety_layers (drone_msgs/SafetyLayers), to keep to free squares and slow down near walls
       scan (sensor_msgs/LaserScan), to stop for things that are not on the map
       obstacles (sensor_msgs/PointCloud2), to stop for things that the lidar cannot see
+      stairs (drone_msgs/Stairs). There it keeps facing along them, and never looks around
       odom (nav_msgs/Odometry), how fast the drone is really moving, and which way
       flying (std_msgs/Bool), True while the drone takes velocity commands
       cmd_vel (geometry_msgs/Twist), what a person sends. Any message here drops the route
@@ -18,7 +19,7 @@ or turns, so a drone that stands still would never see that the way is clear.
 """
 import math
 
-from drone_msgs.msg import SafetyLayers
+from drone_msgs.msg import SafetyLayers, Stairs
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Odometry, Path
 import numpy as np
@@ -35,6 +36,7 @@ from drone_planning import grid
 from drone_planning.astar import line_price, square_prices
 from drone_planning.follow import (choose_carrot, progress, ramp, room_ahead, route_length,
                                    safe_speed, seen_from, turn_towards, velocity_towards)
+from drone_planning.lane import Lane
 
 DT = 0.05               # s between commands, 20 Hz
 TOO_OLD = 0.5           # s, an older position or lidar scan is not used
@@ -43,6 +45,7 @@ CLOSE_ENOUGH = 0.08     # m
 FACING = 0.08           # rad, about 5 degrees
 GO_AGAIN = 0.15         # m of extra room needed to set off again after stopping for something
 SLIDING = 0.1           # m/s, moving slower than this counts as standing still
+NEAR_LANE = 0.8         # m above or below the lane that still counts as flying along the stairs
 IN_THE_WAY = 'something is in the way.'
 NO_ROUTE = 'there is no route.'
 NEW_GOAL = 0.3          # s to wait for the route to a new goal, before stopping
@@ -66,6 +69,10 @@ class Follower(Node):
         self.stop_gap = self.declare_parameter('stop_gap', 0.15).value
         self.delay = self.declare_parameter('delay', 1.2).value
 
+        self.usual = self.declare_parameter('usual_height', 1.2).value
+
+        self.lanes = []             # one along each marked staircase
+        self.on_stairs_now = False
         self.goal = None            # (x, y, z, heading), while flying to it
         self.goal_stamp = None
         self.goal_time = 0.0
@@ -89,6 +96,7 @@ class Follower(Node):
         self.create_subscription(Path, 'path', self.on_path, kept)
         self.create_subscription(PoseStamped, 'goal', self.on_goal, 10)
         self.create_subscription(SafetyLayers, 'safety_layers', self.on_map, kept)
+        self.create_subscription(Stairs, 'stairs', self.on_stairs, kept)
         self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(PointCloud2, 'obstacles', self.on_obstacles, kept)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
@@ -168,10 +176,23 @@ class Follower(Node):
             self.get_logger().info('Carrying on.')
         self.reason = reason
 
+    def on_stairs(self, msg):
+        self.lanes = [Lane((a.x, a.y, a.z), (b.x, b.y, b.z), msg.width, msg.landing, self.usual)
+                      for a, b in zip(msg.feet, msg.heads) if (a.x, a.y) != (b.x, b.y)]
+
+    def lane_at(self, place):
+        """Return the lane along the stairs that the drone is in, or None."""
+        for lane in self.lanes:
+            if (lane.beside([place[:2]], lane.width / 2)[0]
+                    and abs(place[2] - lane.height(lane.along([place[:2]])[0][0])) < NEAR_LANE):
+                return lane
+        return None
+
     def look_around(self, reason):
         """Return a stop, or if a better map could help, one slow full turn on the spot."""
         msg = Twist()
-        if (reason in (NO_ROUTE, IN_THE_WAY)
+        # But never on the stairs. The propellers once turned into the railing there.
+        if (not self.on_stairs_now and reason in (NO_ROUTE, IN_THE_WAY)
                 and PATIENCE < self.waited < PATIENCE + 2 * math.pi / LOOK_RATE):
             msg.angular.z = LOOK_RATE
         return msg
@@ -191,6 +212,8 @@ class Follower(Node):
             return 'there is no safety map.'
         t, q = found.transform.translation, found.transform.rotation
         place = (t.x, t.y, t.z)
+        lane = self.lane_at(place)
+        self.on_stairs_now = lane is not None
         heading = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         self.near = np.r_[self.scan[1], seen_from(self.obstacles, place[:2], heading)]
 
@@ -217,6 +240,8 @@ class Follower(Node):
             # Going straight up or down, there is no way to face: keep the heading.
             face = (math.atan2(target[1] - place[1], target[0] - place[0])
                     if math.dist(place[:2], target[:2]) > STEEP else heading)
+            if lane is not None:
+                face = lane.facing(face)
 
         # The drone keeps sliding for a moment after it is told to turn off. So check the way
         # it is really moving, not only the way it should go.

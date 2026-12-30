@@ -33,6 +33,7 @@ follower:
     acceleration: 0.5      # m/s2, also used to work out how early to brake
     turn_rate: 0.6         # rad/s. Turning faster moves the drone sideways more
     look_ahead: 0.6        # m along the route to aim for. Less keeps closer to the line
+    usual_height: 1.2      # m above the stairs, as above
     drone_radius: 0.39     # m, as above
     stop_gap: 0.15         # m to leave in front of anything the lidar sees
     delay: 1.2             # s to allow for the drone's slow reactions. More brakes earlier
