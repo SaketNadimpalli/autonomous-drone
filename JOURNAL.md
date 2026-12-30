@@ -4,6 +4,21 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
+## 2026-12-30: The height tracker crashed at every start (`c7f7df2`)
+
+**Problem:** the correction of the height at the landings, added last in the step below, made
+`height_tracker` crash in its first second. The drone still flew, on PX4's own height, so I missed it.
+
+**Cause:** it compared the level of the floor before and after each reading, but until the drone has stood
+still for a second there is no level yet.
+
+**Fix:** it waits until it has a height. A new test runs the real node from its first reading.
+
+**Result:** it reads all 14 steps, up to exactly 2.70 m, and the height is within 0.03 m on both floors.
+
+**Learned:** the tests only covered the maths, not the node around it. And a flight that looks good does not
+prove that every part was running: check the log for `process has died`.
+
 ## 2026-12-30: Two floors, and flying the stairs (`85c0c32`)
 
 **Goal:** a map for each floor, and flying from one to the other by itself.
@@ -20,7 +35,8 @@ shows the exact change.
 | Test | Result |
 |---|---|
 | Up, and back down | 24 to 29 s, and 22 s. At least 0.44 m from walls and railings |
-| Position on the stairs | At most 0.10 m off, also with six stops on the way (3 flights). It jumped over 1 m before |
+| Position on the stairs | At most 0.05 m off. It jumped over 1 m before |
+| The same with six stops on the way | Up to 0.17 m off, and then only 0.38 m from the wall |
 | Up and down with GPS on | Works, 0.41 m from the wall at the closest |
 | Stopping halfway for 15 s | Stayed there, then flew on |
 | Explore upstairs | 71 m2 of floor in 178 s |
@@ -41,7 +57,8 @@ shows the exact change.
 - My own check was wrong. It took the height of the drone's feet for that of its middle, so every
   distance above something was 0.24 m too small, and every one below too large.
 
-**Still open:** at 2.0 m the drone is only 7 to 12 cm from a 2.5 m ceiling. Explore stays on one floor.
+**Still open:** when it is stopped between floors, its position can slip by 0.17 m.
+at 2.0 m the drone is only 7 to 12 cm from a 2.5 m ceiling. Explore stays on one floor.
 And the stairs have to be marked within about 5 cm, by hand.
 
 **Learned:** never feed a corrected position back in as if it were a measurement.
