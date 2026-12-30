@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-30: Two floors, and flying the stairs
+## 2026-12-30: Two floors, and flying the stairs (`85c0c32`)
 
 **Goal:** a map for each floor, and flying from one to the other by itself.
 
