@@ -4,7 +4,7 @@ What went wrong, why, and what fixed it. Newest first. The README covers how to 
 All of this was in simulation. The code in brackets is the git commit, so `git show fe1b5f1`
 shows the exact change.
 
-## 2026-12-30: Glass, marked by hand
+## 2026-12-30: Glass, marked by hand (`f4b50c7`)
 
 **Goal:** stop flying into glass the sensors cannot see.
 
